@@ -32,7 +32,7 @@ raas-worker = { workspace = true }
 [tool.ruff]
 line-length = 100
 target-version = "py315"
-extend-exclude = ["apps/web", "apps/workbook-agent", "node_modules"]
+extend-exclude = ["apps/web", "apps/workbook-agent", "docs/spikes", "node_modules"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PT", "TID"]

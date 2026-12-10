@@ -18,7 +18,7 @@
 | **MCP servers** | Read-only FastMCP servers for `github`, `entra` and `azure`. Later: Okta, AWS, Jira, Confluence. |
 | **MCP & AI gateway** | **Our own `mcp-gateway`** (FastMCP): run-token auth, tenant credential vault, RBAC tool filtering, rate limits, cache, redaction and audit. **LiteLLM Proxy**: key custody, Azure deployment routing, spend logs. **`LLMClient`**: model aliases, cross-provider fallback, hard budget caps and refusal handling. |
 | **Agent harness** | `agent-worker`: a **Procrastinate** queue (Postgres-backed) running **LangGraph** per-question graphs, using PostgresSaver and `interrupt()` for human review. **Flue** `workbook-agent` runs sandboxed analysis of questionnaire structure. |
-| **Agent skills** | `skills/*/SKILL.md` playbooks in the Agent Skills format. The Python router loads them dynamically; Flue loads the workbook skills natively. |
+| **Agent skills** | `skills/*/SKILL.md` playbooks in the Agent Skills format. The Python router loads them dynamically. The Flue workbook-agent exposes the workbook skills' scripts as app-defined tools, with no model-facing shell (ADR-0012). |
 | **SaaS** | Next.js dashboard as a BFF, Keycloak SSO, RBAC, usage metering, analytics, audit, feature flags. |
 
 ## 3. Topology

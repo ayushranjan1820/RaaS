@@ -22,10 +22,32 @@
 The output is a **proposal**. The user confirms or edits it in the mapping UI before a run starts.
 
 ## Flue implementation (`apps/workbook-agent`)
-- **Agent.** `agents/analyze.ts` uses `useModel` (via LiteLLM), `useSandbox(local)` and the `spreadsheet-structure` and `docx-structure` skills.
-- **Skill scripts.** `scripts/inspect_workbook.py` reports sheets, merged ranges, data validations (including cross-sheet lists) and header candidates. Scripts run inside the sandbox.
-- **Self-check.** The agent re-inspects the file to verify its proposal and lowers its `confidence` when ambiguous.
-- **Stateless.** No `@flue/postgres`; a failed analysis is retried.
+The [Phase 0 spike](../../spikes/flue-workbook-agent/README.md) validated this design. Its conditions are in [ADR-0012](../../adr/0012-flue-workbook-agent.md).
+
+- **Runtime.**
+  - `start({ agents, providers: [litellm] })` from `@flue/runtime/node` runs inside a plain Node process.
+  - A small `node:http` server exposes `POST /v1/analyze` and `/healthz`.
+  - There is no Vite build and no Flue HTTP router.
+  - Each request uses a fresh `init(WorkbookAnalyzer)` instance and in-memory persistence.
+- **Model.**
+  - A custom Pi provider, `litellm`, has `baseUrl` set to LiteLLM and a per-request `auth.apiKey.resolve()` call.
+  - `useModel('litellm/<alias>')`.
+  - No built-in providers are registered.
+- **No sandbox.**
+  - The agent declares no `useSandbox`, so Flue offers no `bash`/`read`/`write` tools.
+  - Skill scripts run as **app-defined tools**: `inspect_workbook` runs `python3 -I scripts/inspect_workbook.py <staged file>` via `execFile`, with a fixed argv, a timeout, an output cap and a minimal env.
+  - The script reports sheets, merged ranges, data validations (including cross-sheet lists) and header candidates.
+- **Result.**
+  - The `submit_structure` tool's input is the Valibot `QuestionnaireStructure` schema. Flue rejects invalid arguments and returns the errors to the model so it can retry.
+  - `run()` writes `useDataWriter('structure', { schema })` and returns `terminate: true`.
+  - The server returns `reply.data.structure`.
+- **Bounds.**
+  - `read()` is wrapped in a timeout. On expiry the server calls `handle.abort()` and returns `504`.
+  - The tenant's LiteLLM key budget caps spend, because Flue has no turn cap.
+- **Telemetry.** `createOpenTelemetryInstrumentation({ content: false })` produces `invoke_agent` / `chat` / `execute_tool` spans with GenAI semconv. Content capture is on by default in Flue and must stay off.
+- **Self-check.** The agent re-inspects the file to verify its proposal, and lowers its `confidence` when the layout is ambiguous.
+- **Stateless.** No `@flue/postgres`; a failed analysis is simply retried.
+- **Image.** A `python:3.15.2-slim` base with the Node 22 binary copied in. Non-root, read-only root filesystem, `/tmp` as an `emptyDir`.
 
 ## Sandbox hardening
 - **Files:** passed inline in the request. The pod has no Blob access.
@@ -58,4 +80,4 @@ The output is a **proposal**. The user confirms or edits it in the mapping UI be
 
 **If no-go:** the same skill scripts run from a Python LangGraph analysis graph behind the identical contract.
 
-Results: see [ADR-0012](../../adr/0012-flue-workbook-agent.md).
+**Result (2026-12-10): GO with conditions.** All five criteria passed locally against a mock LiteLLM. See [ADR-0012](../../adr/0012-flue-workbook-agent.md). Criterion 2 is met with an app-defined tool instead of a model-facing sandbox shell.
