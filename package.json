@@ -1,0 +1,15 @@
+{
+  "name": "raas",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @raas/web dev",
+    "build:web": "pnpm --filter @raas/web build",
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test"
+  }
+}

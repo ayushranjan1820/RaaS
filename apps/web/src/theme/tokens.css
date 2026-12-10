@@ -1,0 +1,80 @@
+/*
+ * RaaS design tokens — the single source of brand values (see docs/architecture/lld/frontend-design-system.md).
+ * Corporate-editorial, light-first. Swap this file + brand.tsx to re-brand; components never hard-code colors.
+ */
+@theme {
+  /* Typography — open-licensed, self-hosted via @fontsource (no runtime font fetch) */
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Source Serif 4 Variable", "Charis SIL", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Ember — primary accent (600 = 5.2:1 on white, AA for text) */
+  --color-ember-50: #fff5ee;
+  --color-ember-100: #ffe8d9;
+  --color-ember-200: #fdcdb0;
+  --color-ember-300: #f9a77a;
+  --color-ember-400: #ef7b45;
+  --color-ember-500: #dc5a1e;
+  --color-ember-600: #c2410c;
+  --color-ember-700: #9a3412;
+  --color-ember-800: #7c2d12;
+  --color-ember-900: #5a2009;
+
+  /* Ink — charcoal neutrals for text, chrome and the footer */
+  --color-ink-950: #141414;
+  --color-ink-900: #1f1f1f;
+  --color-ink-800: #2d2d2d;
+  --color-ink-700: #464646;
+  --color-ink-500: #6b6b6b; /* muted text — 5.3:1 on white */
+  --color-ink-400: #7d7d7d;
+  --color-ink-300: #b5b5b5;
+
+  /* Surfaces & lines */
+  --color-canvas: #ffffff;
+  --color-surface: #f5f5f5;
+  --color-surface-warm: #faf7f4;
+  --color-line: #dedede;
+  --color-line-strong: #c2c2c2;
+
+  /* Semantic states (always paired with an icon or label — never color alone) */
+  --color-success-50: #ecfdf3;
+  --color-success-700: #15803d;
+  --color-warning-50: #fffbeb;
+  --color-warning-600: #d97706;
+  --color-warning-800: #92400e;
+  --color-danger-50: #fff1f2;
+  --color-danger-700: #be123c;
+  --color-info-50: #eff6ff;
+  --color-info-700: #1d4ed8;
+  --color-gold-500: #f59e0b;
+
+  /* Categorical data series — validated order (dataviz validator: all checks pass, light mode).
+     Slot 5 (gold) is < 3:1 on white: always ship visible labels or a table view when it is used. */
+  --color-series-1: #c2410c;
+  --color-series-2: #2563eb;
+  --color-series-3: #0d9488;
+  --color-series-4: #7c3aed;
+  --color-series-5: #ca8a04;
+  --color-series-6: #db2777;
+  --color-series-muted: #c9c9c9;
+
+  /* Chart chrome */
+  --color-grid: #e7e7e7;
+  --color-axis: #c2c2c2;
+
+  /* Shape — square-cornered controls */
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+
+  /* Motion */
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+
+  /* Editorial type scale */
+  --text-display: 3.5rem;
+  --text-display--line-height: 4rem;
+  --text-eyebrow: 0.75rem;
+  --text-eyebrow--line-height: 1rem;
+}
