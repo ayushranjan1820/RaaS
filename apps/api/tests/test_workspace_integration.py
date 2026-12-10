@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from raas_api.auth import mint_dev_token
 from raas_api.main import create_app
-from raas_api.seed import ACME_TENANT_ID, _seed
+from raas_api.seed import ACME_TENANT_ID, _seed, subject
 from raas_core import db
 from raas_core.models import AuditEvent, Membership, Tenant, User
 
@@ -33,7 +33,7 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
 
 
 async def test_me_returns_the_member_and_their_role(client: httpx.AsyncClient) -> None:
-    res = await client.get("/api/v1/me", headers=_auth("dev|priya"))
+    res = await client.get("/api/v1/me", headers=_auth(subject("priya")))
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["role"] == "knowledge_manager"
@@ -66,13 +66,13 @@ async def test_member_of_another_tenant_cannot_enter_this_one(client: httpx.Asyn
 
 
 async def test_tenant_settings_are_admin_only_and_audited(client: httpx.AsyncClient) -> None:
-    current = (await client.get("/api/v1/tenant", headers=_auth("dev|mei"))).json()["settings"]
+    current = (await client.get("/api/v1/tenant", headers=_auth(subject("mei")))).json()["settings"]
     update = {**current, "confidence_threshold": 0.92}
 
-    res = await client.put("/api/v1/tenant/settings", json=update, headers=_auth("dev|daniel"))
+    res = await client.put("/api/v1/tenant/settings", json=update, headers=_auth(subject("daniel")))
     assert res.status_code == 403
 
-    res = await client.put("/api/v1/tenant/settings", json=update, headers=_auth("dev|mei"))
+    res = await client.put("/api/v1/tenant/settings", json=update, headers=_auth(subject("mei")))
     assert res.status_code == 200, res.text
     assert res.json()["confidence_threshold"] == 0.92
 
@@ -90,16 +90,18 @@ async def test_tenant_settings_are_admin_only_and_audited(client: httpx.AsyncCli
 
 
 async def test_auto_approve_cannot_be_enabled_before_calibration(client: httpx.AsyncClient) -> None:
-    current = (await client.get("/api/v1/tenant", headers=_auth("dev|mei"))).json()["settings"]
+    current = (await client.get("/api/v1/tenant", headers=_auth(subject("mei")))).json()["settings"]
     res = await client.put(
-        "/api/v1/tenant/settings", json={**current, "auto_approve": True}, headers=_auth("dev|mei")
+        "/api/v1/tenant/settings",
+        json={**current, "auto_approve": True},
+        headers=_auth(subject("mei")),
     )
     assert res.status_code == 409
 
 
 async def test_settings_validation_errors_are_problem_json(client: httpx.AsyncClient) -> None:
     res = await client.put(
-        "/api/v1/tenant/settings", json={"confidence_threshold": 2}, headers=_auth("dev|mei")
+        "/api/v1/tenant/settings", json={"confidence_threshold": 2}, headers=_auth(subject("mei"))
     )
     assert res.status_code == 422
     assert res.headers["content-type"].startswith("application/problem+json")

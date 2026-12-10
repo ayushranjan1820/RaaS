@@ -34,18 +34,24 @@ def stable_id(kind: str, key: str) -> uuid.UUID:
 
 ACME_TENANT_ID = stable_id("tenant", "acme-cloud")
 
+
+def subject(handle: str) -> str:
+    """OIDC subject of a demo user (the user id in deploy/compose/keycloak/raas-realm.json)."""
+    return str(stable_id("kc-user", handle))
+
+
 USERS = [
-    ("dev|priya", "priya.raman@acme-cloud.example", "Priya Raman", "knowledge_manager"),
-    ("dev|daniel", "daniel.okafor@acme-cloud.example", "Daniel Okafor", "editor"),
-    ("dev|mei", "mei.tanaka@acme-cloud.example", "Mei Tanaka", "admin"),
-    ("dev|lucas", "lucas.moreau@acme-cloud.example", "Lucas Moreau", "reviewer"),
-    ("dev|ana", "ana.souza@acme-cloud.example", "Ana Souza", "viewer"),
+    (subject("priya"), "priya.raman@acme-cloud.example", "Priya Raman", "knowledge_manager"),
+    (subject("daniel"), "daniel.okafor@acme-cloud.example", "Daniel Okafor", "editor"),
+    (subject("mei"), "mei.tanaka@acme-cloud.example", "Mei Tanaka", "admin"),
+    (subject("lucas"), "lucas.moreau@acme-cloud.example", "Lucas Moreau", "reviewer"),
+    (subject("ana"), "ana.souza@acme-cloud.example", "Ana Souza", "viewer"),
 ]
 GROUPS = {
-    "all": ["dev|priya", "dev|daniel", "dev|mei", "dev|lucas", "dev|ana"],
-    "security": ["dev|priya", "dev|mei"],
-    "sales-engineering": ["dev|daniel"],
-    "platform": ["dev|lucas"],
+    "all": [subject("priya"), subject("daniel"), subject("mei"), subject("lucas"), subject("ana")],
+    "security": [subject("priya"), subject("mei")],
+    "sales-engineering": [subject("daniel")],
+    "platform": [subject("lucas")],
     "people-ops": [],
     "legal": [],
 }

@@ -1,0 +1,66 @@
+# LiteLLM Proxy — credential custody, deployment load-balancing and per-tenant spend logs.
+# Model *aliases*, cross-provider fallbacks and hard budget caps live in raas_core's LLMClient
+# (ADR-0008); this file only maps deployment names to providers. Secrets come from env vars
+# (Key Vault via CSI in AKS). Azure deployment names match deploy/infra/bicep/modules/openai.bicep.
+
+model_list:
+  # --- Anthropic (direct API; for Azure-only tenants route Claude via Microsoft Foundry) ---
+  - model_name: claude-opus-5-5
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: claude-sonnet-5-5
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: claude-haiku-5-5
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # --- Azure OpenAI (several regional deployments under one name are load-balanced) ---
+  - model_name: azure-chat-flagship
+    litellm_params:
+      model: azure/chat-flagship
+      api_base: os.environ/AZURE_OPENAI_ENDPOINT
+      api_key: os.environ/AZURE_OPENAI_API_KEY
+      api_version: os.environ/AZURE_OPENAI_API_VERSION
+  - model_name: azure-chat-mini
+    litellm_params:
+      model: azure/chat-mini
+      api_base: os.environ/AZURE_OPENAI_ENDPOINT
+      api_key: os.environ/AZURE_OPENAI_API_KEY
+      api_version: os.environ/AZURE_OPENAI_API_VERSION
+  - model_name: text-embedding-3-large
+    litellm_params:
+      model: azure/text-embedding-3-large
+      api_base: os.environ/AZURE_OPENAI_ENDPOINT
+      api_key: os.environ/AZURE_OPENAI_API_KEY
+      api_version: os.environ/AZURE_OPENAI_API_VERSION
+    model_info:
+      mode: embedding
+
+  # --- OpenAI direct (optional). Uncomment and set the model your OpenAI contract covers. ---
+  # - model_name: openai-chat-flagship
+  #   litellm_params:
+  #     model: openai/<model-id>
+  #     api_key: os.environ/OPENAI_API_KEY
+
+litellm_settings:
+  num_retries: 2
+  request_timeout: 600
+  # Never silently drop parameters such as structured-output schemas.
+  drop_params: false
+  # Prompts and completions are not stored in spend logs (customer security content).
+  turn_off_message_logging: true
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  # Spend logs feed per-tenant usage reports; retain 90 days.
+  maximum_spend_logs_retention_period: "90d"
+
+router_settings:
+  routing_strategy: simple-shuffle
+  # Cross-provider fallbacks are decided in LLMClient (it knows tenant model policy).
+  enable_pre_call_checks: true
