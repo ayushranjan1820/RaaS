@@ -3,7 +3,7 @@
 ## Images
 | Image | Contents | Deployments |
 |---|---|---|
-| `raas-backend` | api + agent-worker (Python 3.12, uv) | `api`, `agent-worker`, `migrate` Job |
+| `raas-backend` | api + agent-worker (Python 3.15.2, uv 0.13.14) | `api`, `agent-worker`, `migrate` Job |
 | `raas-file-worker` | Docling + models, file export writer | `file-worker` |
 | `raas-web` | Next.js standalone output | `web` |
 | `raas-workbook-agent` | Flue (Node 22) + Python for skill scripts | `workbook-agent` |

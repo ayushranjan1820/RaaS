@@ -2,7 +2,7 @@
 name = "raas-worker"
 version = "0.1.0"
 description = "RaaS background workers (Procrastinate): ingest, agent, export, maintenance queues"
-requires-python = ">=3.12"
+requires-python = ">=3.15,<3.16"
 dependencies = ["raas-core"]
 
 [build-system]

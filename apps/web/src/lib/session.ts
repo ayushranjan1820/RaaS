@@ -8,6 +8,7 @@ import "server-only";
 import { jwtVerify, SignJWT } from "jose";
 import { cookies } from "next/headers";
 import { DEMO_USERS } from "@/lib/api/fixtures";
+import { mintDevApiToken } from "@/lib/dev-api-token";
 import type { SessionUser } from "@/lib/api/types";
 
 export const SESSION_COOKIE = "raas_session";
@@ -55,7 +56,7 @@ export async function getSession(): Promise<Session | null> {
   try {
     const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"] });
     const user = DEMO_USERS.find((u) => u.id === payload.uid);
-    return user ? { user } : null;
+    return user ? { user, accessToken: await mintDevApiToken(user) } : null;
   } catch {
     return null;
   }

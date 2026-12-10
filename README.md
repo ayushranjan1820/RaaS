@@ -30,19 +30,37 @@ docs/               Product, HLD, LLDs, ADRs, runbooks
 
 ## Quick start (local)
 
-Prerequisites: Node ≥ 22.19 with pnpm 10, Python 3.12 with uv, and Docker.
+Prerequisites:
+- [uv](https://docs.astral.sh/uv/) ≥ 0.13.14. It installs the pinned Python **3.15.2** by itself (see `.python-version`).
+- Node ≥ 22.19 with pnpm 10 (`corepack enable`).
+- Docker, unless you use `--no-infra`.
+
+Start everything with one command:
 
 ```bash
-cp .env.example .env
-make install          # uv sync + pnpm install
-make up               # postgres, qdrant, redis, azurite, keycloak, litellm, clamav, mailpit
-make migrate          # create roles, schema and RLS policies
-make dev-api          # http://localhost:8000/docs
-make dev-worker
-make dev-web          # http://localhost:3000 (RAAS_API_MODE=mock serves typed fixtures)
+./run.sh          # macOS / Linux / WSL
+run.bat           # Windows
 ```
 
-You don't need the backend to review the UI: `pnpm --filter @raas/web dev` runs the web app against built-in mock data.
+The launcher does the following:
+1. Creates `.env` from `.env.example` on first run.
+2. Installs dependencies.
+3. Starts Postgres, Qdrant, Redis and Azurite in Docker.
+4. Applies migrations and seeds the "Acme Cloud" demo workspace.
+5. Runs the API, the worker and the web app together, with prefixed logs.
+
+When it's up, open http://localhost:3000 for the app and http://localhost:8000/docs for the API docs. **Ctrl+C stops everything.**
+
+| Command | What runs |
+|---|---|
+| `./run.sh` | Infrastructure in Docker. API (hot reload), worker and web run natively. The web app shows built-in demo data. |
+| `./run.sh --live` | Same, but the web app calls the real API through its BFF. |
+| `./run.sh --full` | Also starts Keycloak, LiteLLM and Mailpit. |
+| `./run.sh --no-infra` | No Docker: uses the Postgres, Qdrant and Redis set in `.env`. Run `deploy/sql/bootstrap.sql` on a new Postgres first. |
+| `./run.sh --docker` | Everything in containers (`docker compose --profile app up --build`). |
+| `./run.sh stop` | Stops the infrastructure containers. They stay up between runs for fast restarts. |
+
+`./run.sh --help` lists every option, including `--no-seed`, `--skip-install`, `--no-reload`, `--stop-infra`, `--api-port` and `--web-port`. `run.bat` takes the same options. `make run ARGS="--live"` works too. The individual `make up` / `migrate` / `dev-api` / `dev-worker` / `dev-web` targets are still there if you want to run one piece on its own.
 
 ## Quality gates
 

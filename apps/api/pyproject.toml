@@ -2,7 +2,7 @@
 name = "raas-api"
 version = "0.1.0"
 description = "RaaS HTTP API (FastAPI)"
-requires-python = ">=3.12"
+requires-python = ">=3.15,<3.16"
 dependencies = [
     "raas-core",
     "fastapi>=0.115",

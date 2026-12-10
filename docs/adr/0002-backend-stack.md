@@ -7,7 +7,7 @@
 The product is AI- and document-heavy: Docling, openpyxl, LangGraph, the LLM SDKs and FastMCP are all Python-first.
 
 ## Decision
-- Python 3.12 (3.13 compatible).
+- Python **3.15.2**, pinned in `.python-version` and in the `python:3.15.2-slim-bookworm` base image. Installed by **uv ≥ 0.13.14** (enforced through `[tool.uv] required-version`), which downloads the interpreter itself. `requires-python = ">=3.15,<3.16"` keeps the lockfile limited to cp315 wheels. Every compiled dependency ships a cp315 or abi3 wheel, and `uv sync --no-build` proves nothing compiles from source.
 - FastAPI and Pydantic v2.
 - SQLAlchemy 2 async and Alembic.
 - **psycopg 3 as the single Postgres driver**, shared by SQLAlchemy, LangGraph PostgresSaver and Procrastinate.

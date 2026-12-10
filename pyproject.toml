@@ -2,7 +2,7 @@
 name = "raas-workspace"
 version = "0.1.0"
 description = "RaaS — autonomous RFP, security questionnaire & compliance platform (uv workspace root)"
-requires-python = ">=3.12"
+requires-python = ">=3.15,<3.16"
 dependencies = []
 
 [dependency-groups]
@@ -18,6 +18,8 @@ dev = [
 
 [tool.uv]
 package = false
+# 3.15.2 builds are only known to uv >= 0.13.14 (see .python-version).
+required-version = ">=0.13.14"
 
 [tool.uv.workspace]
 members = ["packages/core", "apps/api", "apps/worker"]
@@ -29,7 +31,7 @@ raas-worker = { workspace = true }
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py315"
 extend-exclude = ["apps/web", "apps/workbook-agent", "node_modules"]
 
 [tool.ruff.lint]
@@ -55,10 +57,12 @@ known-first-party = ["raas_core", "raas_api", "raas_worker", "conftest"]
 "packages/core/src/raas_core/retrieval/**" = ["TID251"]
 "apps/api/migrations/env.py" = ["TID251"]
 "**/tests/**" = ["S", "PT011"]
+# The launcher starts fixed local tools (uv, pnpm, docker) by design.
+"scripts/run.py" = ["S603", "S607"]
 "**/migrations/**" = ["E501"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.15"
 strict = true
 plugins = ["pydantic.mypy"]
 ignore_missing_imports = true
@@ -68,7 +72,7 @@ exclude = ["migrations/", "tests/"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["packages/core/tests", "apps/api/tests", "apps/worker/tests"]
+testpaths = ["packages/core/tests", "apps/api/tests", "apps/worker/tests", "scripts/tests"]
 markers = ["integration: requires a running Postgres (RAAS_TEST_DATABASE_URL)"]
 
 [tool.importlinter]

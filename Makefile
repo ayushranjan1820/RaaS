@@ -1,10 +1,13 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/compose/docker-compose.yml --env-file .env
 
-.PHONY: help install up down logs dev-api dev-worker dev-web migrate seed lint typecheck test test-integration build-images
+.PHONY: help run install up down logs dev-api dev-worker dev-web migrate seed lint typecheck test test-integration build-images
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+
+run: ## Start everything with one command (same as ./run.sh; pass ARGS="--live" etc.)
+	./run.sh $(ARGS)
 
 install: ## Install Python (uv) and JS (pnpm) dependencies
 	uv sync --all-packages
@@ -41,7 +44,7 @@ lint: ## Lint Python and JS
 	pnpm -r --if-present lint
 
 typecheck: ## Type-check Python and TS
-	uv run mypy packages/core/src apps/api/src apps/worker/src
+	uv run mypy packages/core/src apps/api/src apps/worker/src scripts/run.py
 	pnpm -r --if-present typecheck
 
 test: ## Unit tests (Python + JS)

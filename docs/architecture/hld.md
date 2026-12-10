@@ -113,7 +113,7 @@ Secrets: Azure Key Vault + Secrets Store CSI + Workload Identity
 
 | Concern | Choice |
 |---|---|
-| Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async) on psycopg 3, Alembic |
+| Backend | Python 3.15.2, FastAPI, Pydantic v2, SQLAlchemy 2 (async) on psycopg 3, Alembic |
 | Frontend | Next.js 15, React 19, TypeScript, Tailwind, Radix/shadcn-style components, TanStack Query/Table |
 | Auth | Keycloak 26 + Auth.js (BFF) |
 | Jobs and agents | Procrastinate + LangGraph |

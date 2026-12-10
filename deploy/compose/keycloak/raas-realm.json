@@ -1,0 +1,141 @@
+{
+  "realm": "raas",
+  "enabled": true,
+  "displayName": "RaaS (local)",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 28800,
+  "bruteForceProtected": true,
+  "clients": [
+    {
+      "clientId": "raas-web",
+      "name": "RaaS web (BFF)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "local-dev-only-raas-web-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/api/auth/callback/keycloak"
+      ],
+      "webOrigins": [
+        "http://localhost:3000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/"
+      },
+      "protocolMappers": [
+        {
+          "name": "raas-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "raas-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "tenant_id (local single-tenant)",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": {
+            "claim.name": "tenant_id",
+            "claim.value": "fa4b5fc7-f385-5ee5-8674-c4b471ed2d95",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "d0eee75f-3a1c-5638-9200-e3ad4a9fcbf9",
+      "username": "priya",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "priya.raman@acme-cloud.example",
+      "firstName": "Priya",
+      "lastName": "Raman",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "local-demo-only",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "f56d0729-8c20-5497-9071-36239d0f63af",
+      "username": "daniel",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "daniel.okafor@acme-cloud.example",
+      "firstName": "Daniel",
+      "lastName": "Okafor",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "local-demo-only",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "db44556f-c8b6-54a1-8750-40303ee217f4",
+      "username": "mei",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "mei.tanaka@acme-cloud.example",
+      "firstName": "Mei",
+      "lastName": "Tanaka",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "local-demo-only",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "c0c258c2-619a-588b-81dc-5a53b51ba4f9",
+      "username": "lucas",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "lucas.moreau@acme-cloud.example",
+      "firstName": "Lucas",
+      "lastName": "Moreau",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "local-demo-only",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "6d22b688-1980-5a48-bf70-4392e288acfb",
+      "username": "ana",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "ana.souza@acme-cloud.example",
+      "firstName": "Ana",
+      "lastName": "Souza",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "local-demo-only",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}
