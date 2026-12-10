@@ -14,7 +14,7 @@ Postgres ≥ 15 (existing server).
 |---|---|---|
 | `raas_migrator` | Owns tables; used only by the Alembic migration Job | n/a (owner) |
 | `raas_app` | Used by the api and workers | Enforced; no `BYPASSRLS` |
-| `raas_ops` | Purge, the watchdog and cross-tenant analytics jobs; every use is audited | `BYPASSRLS` |
+| `raas_ops` | Purge, the watchdog and cross-tenant analytics jobs; every use is audited | Explicit `ops_access` policy on each table (no `BYPASSRLS`, which managed Postgres may not grant) |
 
 ## Row-level security pattern
 Every tenant-scoped table:
@@ -22,13 +22,16 @@ Every tenant-scoped table:
 ALTER TABLE x ENABLE ROW LEVEL SECURITY;
 ALTER TABLE x FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON x
-  USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
-  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+CREATE POLICY ops_access ON x TO raas_ops USING (true) WITH CHECK (true);
 ```
-- **Unset tenant:** a missing `app.tenant_id` yields `NULL`, which matches no rows. The default is deny.
+- **Unset tenant:** a missing `app.tenant_id` yields `NULL`, which matches no rows. The default is deny. Once a connection has set the GUC, later transactions see `''` rather than `NULL`, so the policy wraps it in `NULLIF(..., '')`; a bare `::uuid` cast would raise instead of hiding rows.
+- **Listener:** the session listener sets the GUC at the start of *every* transaction, including unscoped ones (to `''`), so a pooled connection can never carry another tenant's scope.
 - **How the tenant is set:** a SQLAlchemy `after_begin` listener runs `SELECT set_config('app.tenant_id', :tid, true)`. Being transaction-local makes it safe with PgBouncer in transaction mode.
 - **Driver:** psycopg 3 everywhere. For PgBouncer, set `prepare_threshold=None`, or use PgBouncer ≥ 1.21 with `max_prepared_statements`.
-- **Enforcement:** import-linter forbids creating raw engines or sessions outside `raas_core.db`.
+- **Enforcement:** Ruff's banned-API rule (`TID251`) forbids creating engines or pools anywhere except `raas_core.db` and the migration env. import-linter keeps `raas_core` a leaf and the API and workers independent. Implementation: `packages/core/src/raas_core/db.py`, `apps/api/migrations/raas_migration_helpers.py`; tests: `packages/core/tests/test_isolation.py`.
+- **Bootstrap:** roles, the database and default privileges come from `deploy/sql/bootstrap.sql`, run once by a DBA. Migrations run as `raas_migrator` with `alembic upgrade heads`; Procrastinate's own migrations are a second Alembic branch shipped in the package.
 
 ## Tables (Phase 0 creates the first block; the rest arrive with their phase)
 

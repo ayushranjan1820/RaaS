@@ -20,7 +20,7 @@ logs: ## Tail local infrastructure logs
 	$(COMPOSE) logs -f --tail=100
 
 migrate: ## Apply database migrations (as raas_migrator)
-	uv run --package raas-api alembic -c apps/api/alembic.ini upgrade head
+	uv run --package raas-api alembic -c apps/api/alembic.ini upgrade heads
 
 seed: ## Seed the "Acme Cloud" demo tenant
 	uv run --package raas-api python -m raas_api.seed

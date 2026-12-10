@@ -10,7 +10,7 @@ Cross-tenant or cross-ACL leakage of SOC 2 reports and legal documents would end
 - **Postgres:** shared schema with `tenant_id` on every table.
   - RLS uses `ENABLE` + `FORCE`, with `USING` + `WITH CHECK` on `current_setting('app.tenant_id', true)`.
   - The tenant is set per transaction by a SQLAlchemy `after_begin` listener, using `set_config(..., true)`.
-  - Roles: `raas_migrator` (owner), `raas_app` (RLS enforced), `raas_ops` (BYPASSRLS, audited).
+  - Roles: `raas_migrator` (owner), `raas_app` (RLS enforced), `raas_ops` (cross-tenant access through an explicit `ops_access` policy per table rather than `BYPASSRLS`, which managed Postgres may not grant; audited).
 - **Qdrant:** single collections with a `tenant_id` payload index (`is_tenant=true`) and `hnsw m=0, payload_m=16`.
   - A mandatory server-side filter in `RetrievalService` also enforces classification ≤ disclosure level and ACL groups.
   - **The run principal is the questionnaire, not the clicking user.**

@@ -33,10 +33,27 @@ target-version = "py312"
 extend-exclude = ["apps/web", "apps/workbook-agent", "node_modules"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PT"]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PT", "TID"]
 ignore = ["S101"]  # asserts are fine in tests
 
+[tool.ruff.lint.isort]
+known-first-party = ["raas_core", "raas_api", "raas_worker", "conftest"]
+
+# Security choke points (ADR-0007/0008): only raas_core.db creates engines; provider SDKs and the
+# Qdrant client are only used inside raas_core (llm/retrieval modules arrive in Phase 1).
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"sqlalchemy.create_engine".msg = "Only raas_core.db creates database engines"
+"sqlalchemy.ext.asyncio.create_async_engine".msg = "Only raas_core.db creates database engines"
+"psycopg_pool".msg = "Only raas_core.db manages connection pools"
+"anthropic".msg = "Provider SDKs are only used by raas_core.llm"
+"openai".msg = "Provider SDKs are only used by raas_core.llm"
+"qdrant_client".msg = "Qdrant is only accessed through raas_core.retrieval"
+
 [tool.ruff.lint.per-file-ignores]
+"packages/core/src/raas_core/db.py" = ["TID251"]
+"packages/core/src/raas_core/llm/**" = ["TID251"]
+"packages/core/src/raas_core/retrieval/**" = ["TID251"]
+"apps/api/migrations/env.py" = ["TID251"]
 "**/tests/**" = ["S", "PT011"]
 "**/migrations/**" = ["E501"]
 
@@ -58,15 +75,12 @@ markers = ["integration: requires a running Postgres (RAAS_TEST_DATABASE_URL)"]
 root_packages = ["raas_core", "raas_api", "raas_worker"]
 
 [[tool.importlinter.contracts]]
-name = "Services never touch raw SQLAlchemy engines; only raas_core.db creates them"
+name = "raas_core is a leaf: it never imports the services built on it"
 type = "forbidden"
-source_modules = ["raas_api", "raas_worker"]
-forbidden_modules = ["sqlalchemy.ext.asyncio.engine", "psycopg_pool"]
-allow_indirect_imports = true
+source_modules = ["raas_core"]
+forbidden_modules = ["raas_api", "raas_worker"]
 
 [[tool.importlinter.contracts]]
-name = "Provider SDKs are only imported by raas_core.llm"
-type = "forbidden"
-source_modules = ["raas_api", "raas_worker"]
-forbidden_modules = ["anthropic", "openai", "qdrant_client"]
-allow_indirect_imports = true
+name = "The API and the workers are independent of each other"
+type = "independence"
+modules = ["raas_api", "raas_worker"]
