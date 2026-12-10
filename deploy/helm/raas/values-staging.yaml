@@ -1,0 +1,12 @@
+# staging: production shape at smaller scale; images pinned by digest like prod.
+global:
+  environment: staging
+  requireDigests: true
+
+components:
+  api:
+    autoscaling: { enabled: true, type: hpa, minReplicas: 2, maxReplicas: 4, targetCPU: 70 }
+  worker:
+    autoscaling: { enabled: true, type: keda, minReplicas: 1, maxReplicas: 6, queues: [], targetQueueDepth: 20, connectionEnv: RAAS_KEDA_POSTGRES_CONNECTION }
+  web:
+    autoscaling: { enabled: true, type: hpa, minReplicas: 2, maxReplicas: 4, targetCPU: 70 }

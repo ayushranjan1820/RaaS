@@ -1,0 +1,218 @@
+# Defaults shared by every environment. values-{dev,staging,prod}.yaml override sizing and hosts;
+# cd.yml sets the per-environment identifiers (registry, image digests, tenant, identities, vault).
+
+global:
+  environment: dev                  # RAAS_ENVIRONMENT: dev | staging | prod
+  image:
+    registry: ""                    # required, e.g. raasacr.azurecr.io (cd.yml: --set)
+    tag: ""                         # used only when an image has no digest
+    pullPolicy: IfNotPresent
+  # Prod refuses to render unless every enabled image is pinned by digest.
+  requireDigests: false
+
+fullnameOverride: ""
+
+azure:
+  tenantId: ""                      # required: Entra tenant of the workload identities
+  keyVaultName: ""                  # required: vault holding the secrets listed below
+  # User-assigned identity federated with the <release>-app ServiceAccount (Key Vault Secrets
+  # User on the runtime secrets, Storage Blob Data Contributor, Cognitive Services OpenAI User).
+  appIdentityClientId: ""
+  # Separate identity federated with <release>-migrate: the only one that can read the
+  # migrator (schema owner) credentials, which live in their own vault (Bicep creates both).
+  migrateIdentityClientId: ""
+  migrateKeyVaultName: ""           # defaults to keyVaultName when empty
+
+images:
+  backend: { repository: raas-backend, digest: "" }
+  web: { repository: raas-web, digest: "" }
+  fileWorker: { repository: raas-file-worker, digest: "" }        # Phase 1
+  workbookAgent: { repository: raas-workbook-agent, digest: "" }  # Phase 4
+  mcp: { repository: raas-mcp, digest: "" }                       # Phase 3
+
+# Non-secret settings for the backend components (rendered into <release>-config; values go
+# through `tpl`, so they may reference the release).
+config:
+  RAAS_LOG_LEVEL: INFO
+  RAAS_AUTH_DEV_MODE: "false"
+  RAAS_OIDC_ISSUER: ""              # e.g. https://login.example.com/realms/raas
+  RAAS_OIDC_AUDIENCE: raas-api
+  RAAS_QDRANT_URL: ""
+  RAAS_LITELLM_BASE_URL: http://litellm.raas-platform.svc.cluster.local:4000
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+
+migrate:
+  enabled: true
+  image: backend
+  # Key Vault secret with the raas_migrator SQLAlchemy URL (postgresql+psycopg://...).
+  secretObjectName: raas-migrator-database-url
+  activeDeadlineSeconds: 900
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+# Public routing: Gateway API (Application Gateway for Containers) by default, or an Ingress.
+route:
+  hostnames: []                     # required when routing is enabled, e.g. [raas-dev.example.com]
+  # Paths served by the API directly (provider webhooks); everything else goes to the web BFF.
+  apiPathPrefixes: [/api/v1/integrations]
+  gateway:
+    enabled: true
+    parentRefs:
+      - name: raas-gateway
+        namespace: gateway-system
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    tls: []
+
+networkPolicy:
+  enabled: true
+  # Who may reach components with `ingressFromGateway: true`. For AGC use an ipBlock with the
+  # AGC subnet; for an in-cluster gateway/ingress use its namespace.
+  gatewayPeers:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: gateway-system
+  # Extra egress for every component: managed services outside the cluster (Postgres, Redis,
+  # Qdrant, Key Vault, Entra token endpoint, Azure OpenAI, Blob) and LiteLLM. Narrow these to
+  # ipBlocks per environment.
+  egress:
+    - ports:
+        - { port: 443, protocol: TCP }
+        - { port: 5432, protocol: TCP }
+        - { port: 6333, protocol: TCP }
+        - { port: 6334, protocol: TCP }
+        - { port: 6380, protocol: TCP }
+        - { port: 10000, protocol: TCP }
+        - { port: 4000, protocol: TCP }
+
+# One entry per workload, all rendered by templates/components.yaml.
+#   image        key in `images`
+#   port         container port (adds a Service, probes and ingress rules)
+#   useConfig    mount <release>-config as environment
+#   secrets      Key Vault secrets synced (CSI driver) into <release>-<name> and exposed as env
+#   env          extra environment (values go through `tpl`)
+#   ingressFrom  components allowed to call this one;  egressTo: components this one calls
+#   autoscaling  type hpa (CPU) or keda (Procrastinate queue depth); replicas ignored when enabled
+components:
+  api:
+    enabled: true
+    image: backend
+    port: 8000
+    replicas: 2
+    useConfig: true
+    secrets:
+      - { objectName: raas-database-url, env: RAAS_DATABASE_URL }
+      - { objectName: raas-redis-url, env: RAAS_REDIS_URL }
+      - { objectName: raas-qdrant-api-key, env: RAAS_QDRANT_API_KEY }
+      - { objectName: raas-litellm-api-key, env: RAAS_LITELLM_API_KEY }
+    env: {}
+    probes: { liveness: /healthz, readiness: /readyz }
+    ingressFrom: [web]
+    ingressFromGateway: true        # provider webhooks (route.apiPathPrefixes)
+    egressTo: []
+    writablePaths: [/tmp]
+    terminationGracePeriodSeconds: 30
+    resources:
+      requests: { cpu: 250m, memory: 384Mi }
+      limits: { memory: 768Mi }
+    autoscaling: { enabled: true, type: hpa, minReplicas: 2, maxReplicas: 6, targetCPU: 70 }
+    pdb: { maxUnavailable: 1 }
+
+  worker:
+    enabled: true
+    image: backend
+    # Phase 0 runs every queue here; Phase 1 moves ingest/export to the hardened file-worker.
+    command: [procrastinate, --app=raas_worker.app.app, worker]
+    args: []
+    replicas: 1
+    useConfig: true
+    secrets:
+      - { objectName: raas-database-url, env: RAAS_DATABASE_URL }
+      - { objectName: raas-redis-url, env: RAAS_REDIS_URL }
+      - { objectName: raas-qdrant-api-key, env: RAAS_QDRANT_API_KEY }
+      - { objectName: raas-litellm-api-key, env: RAAS_LITELLM_API_KEY }
+      # libpq URL (postgresql://...) that KEDA uses to read the queue depth.
+      - { objectName: raas-keda-postgres-connection, env: RAAS_KEDA_POSTGRES_CONNECTION }
+    env: {}
+    ingressFrom: []
+    egressTo: []
+    writablePaths: [/tmp]
+    # Procrastinate finishes in-flight jobs on SIGTERM; give LLM-bound jobs time to complete.
+    terminationGracePeriodSeconds: 120
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    autoscaling:
+      enabled: true
+      type: keda
+      minReplicas: 1
+      maxReplicas: 10
+      queues: []                    # empty = all queues
+      targetQueueDepth: 20
+      connectionEnv: RAAS_KEDA_POSTGRES_CONNECTION
+    pdb: { maxUnavailable: 1 }
+
+  web:
+    enabled: true
+    image: web
+    port: 3000
+    replicas: 2
+    useConfig: false
+    secrets:
+      - { objectName: raas-web-session-secret, env: RAAS_SESSION_SECRET }
+    env:
+      RAAS_API_BASE_URL: 'http://{{ include "raas.fullname" . }}-api:8000'
+      RAAS_API_MODE: live
+    probes: { liveness: /api/health, readiness: /api/health }
+    ingressFrom: []
+    ingressFromGateway: true
+    egressTo: [api]
+    writablePaths: [/tmp, /app/apps/web/.next/cache]
+    terminationGracePeriodSeconds: 30
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 512Mi }
+    autoscaling: { enabled: true, type: hpa, minReplicas: 2, maxReplicas: 6, targetCPU: 70 }
+    pdb: { maxUnavailable: 1 }
+
+  # Later phases: enabled once their images exist.
+  file-worker:
+    enabled: false
+    image: fileWorker
+    command: [procrastinate, --app=raas_worker.app.app, worker, --queues=ingest,export]
+    useConfig: true
+    secrets: []
+    writablePaths: [/tmp]
+    autoscaling: { enabled: true, type: keda, minReplicas: 0, maxReplicas: 6, queues: [ingest, export], targetQueueDepth: 5, connectionEnv: RAAS_KEDA_POSTGRES_CONNECTION }
+    pdb: { maxUnavailable: 1 }
+  workbook-agent:
+    enabled: false
+    image: workbookAgent
+    port: 8080
+    ingressFrom: [worker]
+    writablePaths: [/tmp]
+    autoscaling: { enabled: false }
+    pdb: { maxUnavailable: 1 }
+  mcp-gateway:
+    enabled: false
+    image: mcp
+    port: 8080
+    useConfig: true
+    ingressFrom: [worker]
+    writablePaths: [/tmp]
+    autoscaling: { enabled: false }
+    pdb: { maxUnavailable: 1 }

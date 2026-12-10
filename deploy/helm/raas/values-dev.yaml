@@ -1,0 +1,24 @@
+# dev: one replica each, scale to zero allowed for the worker. Identifiers (registry, digests,
+# tenant, identities, vault, hostname) come from the `raas-dev` variable group via cd.yml.
+global:
+  environment: dev
+
+config:
+  RAAS_LOG_LEVEL: DEBUG
+
+components:
+  api:
+    replicas: 1
+    autoscaling: { enabled: false }
+    pdb: null
+  worker:
+    autoscaling: { enabled: true, type: keda, minReplicas: 1, maxReplicas: 3, queues: [], targetQueueDepth: 20, connectionEnv: RAAS_KEDA_POSTGRES_CONNECTION }
+    pdb: null
+  web:
+    replicas: 1
+    autoscaling: { enabled: false }
+    pdb: null
+    env:
+      # Phase 0: no IdP in the web app yet, so dev serves the demo login + demo data. Switch to
+      # `live` once Auth.js + Keycloak lands (Phase 0b); staging/prod already use `live`.
+      RAAS_API_MODE: mock

@@ -1,0 +1,14 @@
+# Shared, non-secret pipeline variables (available at compile time to templates).
+variables:
+  VM_IMAGE: ubuntu-24.04
+  UV_VERSION: 0.13.14
+  UV_CACHE_DIR: $(Pipeline.Workspace)/.uv-cache
+  NODE_VERSION: 22.x
+  HELM_VERSION: v3.19.0
+  KUBECONFORM_VERSION: v0.8.0
+  KUBERNETES_VERSION: 1.33.0
+  TRIVY_VERSION: 0.77.0
+  SYFT_VERSION: v1.57.2
+  # Service connection names (create them in Project settings → Service connections).
+  acrServiceConnection: raas-acr          # Docker registry → the ACR
+  armServiceConnection: raas-azure        # Azure Resource Manager, workload identity federation

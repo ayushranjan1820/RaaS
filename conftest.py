@@ -46,13 +46,22 @@ def ops_url() -> str:
     return _role_url("ops", PASSWORDS["ops"])
 
 
+def _unavailable(reason: str) -> None:
+    # CI sets RAAS_REQUIRE_INTEGRATION=1 so a missing database fails the build instead of
+    # silently skipping the isolation suite.
+    if os.environ.get("RAAS_REQUIRE_INTEGRATION") == "1":
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
 @pytest.fixture(scope="session")
 def database() -> None:
     if not ADMIN_URL:
-        pytest.skip("RAAS_TEST_DATABASE_URL is not set")
+        _unavailable("RAAS_TEST_DATABASE_URL is not set")
     psql = shutil.which("psql")
     if psql is None:
-        pytest.skip("psql is required to run the bootstrap script")
+        _unavailable("psql is required to run the bootstrap script")
+    assert psql is not None
 
     import psycopg
     from alembic import command

@@ -1,0 +1,112 @@
+{{- /*
+Schema migrations as a pre-install/pre-upgrade hook (expand/contract only, so the release that is
+still running keeps working). It runs before the release's regular resources exist, so its
+ServiceAccount, SecretProviderClass and NetworkPolicy are hooks too, with a lower weight. Only the
+migrate identity can read the migrator (schema owner) credentials. Note: helm --atomic rolls back
+workloads, never the database.
+*/ -}}
+{{- if .Values.migrate.enabled }}
+{{- $fullname := include "raas.fullname" . -}}
+{{- $name := printf "%s-migrate" $fullname -}}
+{{- $sel := dict "root" . "component" "migrate" -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "raas.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+    azure.workload.identity/client-id: {{ required "azure.migrateIdentityClientId is required" .Values.azure.migrateIdentityClientId | quote }}
+    azure.workload.identity/tenant-id: {{ required "azure.tenantId is required" .Values.azure.tenantId | quote }}
+automountServiceAccountToken: false
+---
+{{ include "raas.secretProviderClass" (dict "root" . "name" $name "clientId" .Values.azure.migrateIdentityClientId "objects" (list (dict "objectName" .Values.migrate.secretObjectName "env" "RAAS_MIGRATOR_DATABASE_URL")) "hook" true "vaultName" .Values.azure.migrateKeyVaultName) }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "raas.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "raas.selectorLabels" $sel | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- include "raas.dnsEgress" . | nindent 4 }}
+    {{- with .Values.networkPolicy.egress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "raas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    # Keep a failed Job for its logs; the next release replaces it. Successful runs expire via TTL.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        {{- include "raas.selectorLabels" $sel | nindent 8 }}
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "raas.image" (dict "root" . "key" .Values.migrate.image) | quote }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+          command: [alembic, -c, /app/alembic.ini, upgrade, heads]
+          env:
+            - name: RAAS_ENVIRONMENT
+              value: {{ .Values.global.environment | quote }}
+          envFrom:
+            - secretRef:
+                name: {{ $name }}
+          {{- with .Values.migrate.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: secrets-store
+              mountPath: /mnt/secrets-store
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: secrets-store
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: {{ $name }}
+{{- end }}

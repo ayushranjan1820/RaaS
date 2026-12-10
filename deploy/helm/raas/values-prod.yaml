@@ -1,0 +1,26 @@
+# prod: digests required, at least two replicas everywhere a user waits, egress narrowed.
+global:
+  environment: prod
+  requireDigests: true
+  image:
+    pullPolicy: IfNotPresent
+
+components:
+  api:
+    autoscaling: { enabled: true, type: hpa, minReplicas: 3, maxReplicas: 10, targetCPU: 65 }
+    resources:
+      requests: { cpu: 500m, memory: 512Mi }
+      limits: { memory: 1Gi }
+  worker:
+    autoscaling: { enabled: true, type: keda, minReplicas: 2, maxReplicas: 24, queues: [], targetQueueDepth: 20, connectionEnv: RAAS_KEDA_POSTGRES_CONNECTION }
+    resources:
+      requests: { cpu: 500m, memory: 768Mi }
+      limits: { memory: 1536Mi }
+  web:
+    autoscaling: { enabled: true, type: hpa, minReplicas: 3, maxReplicas: 10, targetCPU: 65 }
+
+# Replace the open egress with the private-endpoint ranges of the managed services, e.g.:
+#   - to: [{ ipBlock: { cidr: 10.20.8.0/24 } }]     # private endpoints subnet
+#     ports: [{ port: 443, protocol: TCP }, { port: 5432, protocol: TCP }, { port: 6380, protocol: TCP }]
+# networkPolicy:
+#   egress: []

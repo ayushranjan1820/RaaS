@@ -1,0 +1,22 @@
+# Node 22 + pnpm (via corepack, version pinned by package.json "packageManager") + locked deps.
+steps:
+  - task: NodeTool@0
+    displayName: Node $(NODE_VERSION)
+    inputs:
+      versionSpec: $(NODE_VERSION)
+
+  - bash: |
+      set -euo pipefail
+      corepack enable
+      echo "##vso[task.setvariable variable=PNPM_STORE]$(pnpm store path --silent)"
+    displayName: Enable pnpm
+
+  - task: Cache@2
+    displayName: Cache pnpm store
+    inputs:
+      key: 'pnpm | "$(Agent.OS)" | pnpm-lock.yaml'
+      restoreKeys: 'pnpm | "$(Agent.OS)"'
+      path: $(PNPM_STORE)
+
+  - bash: pnpm install --frozen-lockfile
+    displayName: pnpm install

@@ -1,0 +1,28 @@
+# uv + the interpreter pinned in .python-version (hosted agents don't ship Python 3.15.2;
+# uv downloads it), then the locked workspace.
+parameters:
+  - name: sync
+    type: boolean
+    default: true
+
+steps:
+  - bash: |
+      set -euo pipefail
+      curl -LsSf "https://astral.sh/uv/$(UV_VERSION)/install.sh" | env UV_INSTALL_DIR="$HOME/.local/bin" sh
+      echo "##vso[task.prependpath]$HOME/.local/bin"
+    displayName: Install uv $(UV_VERSION)
+
+  - task: Cache@2
+    displayName: Cache uv
+    inputs:
+      key: 'uv | "$(Agent.OS)" | uv.lock | .python-version'
+      restoreKeys: 'uv | "$(Agent.OS)"'
+      path: $(UV_CACHE_DIR)
+
+  - ${{ if parameters.sync }}:
+      - bash: |
+          set -euo pipefail
+          uv python install
+          uv sync --all-packages --locked
+          uv run python -VV
+        displayName: Python $(cat .python-version) + locked dependencies

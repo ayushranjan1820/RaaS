@@ -1,0 +1,12 @@
+apiVersion: v2
+name: raas
+description: RaaS — autonomous RFP, security questionnaire and compliance platform (api, workers, web)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+keywords: [rfp, security-questionnaire, compliance, rag]
+annotations:
+  # Platform releases (Keycloak, LiteLLM, TEI reranker, Redis, OTel Collector) are deployed by a
+  # separate pipeline; this chart only contains RaaS's own workloads.
+  raas.dev/platform-dependencies: keycloak, litellm, tei-reranker, otel-collector

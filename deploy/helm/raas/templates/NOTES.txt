@@ -1,0 +1,20 @@
+RaaS {{ .Chart.AppVersion }} deployed to namespace {{ .Release.Namespace }} ({{ .Values.global.environment }}).
+
+Components:
+{{- range $name, $c := .Values.components }}
+{{- if $c.enabled }}
+  - {{ include "raas.fullname" $ }}-{{ $name }}
+{{- end }}
+{{- end }}
+
+Check the rollout:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "raas.fullname" . }}-migrate
+
+Smoke test from inside the web pod (NetworkPolicies only let web reach the API):
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "raas.fullname" . }}-web -- \
+    node -e "fetch('http://{{ include "raas.fullname" . }}-api:8000/readyz').then(r=>{console.log(r.status);process.exit(r.ok?0:1)})"
+{{- with .Values.route.hostnames }}
+
+Public URL: https://{{ first . }}
+{{- end }}

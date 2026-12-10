@@ -25,8 +25,38 @@ All images:
   - ServiceAccount (Workload Identity)
   - SecretProviderClass (Key Vault CSI)
 - **Routing:** Gateway API `HTTPRoute` (Application Gateway for Containers), or the cluster's existing ingress via `ingress.enabled`.
-- **Migrations:** a `pre-install,pre-upgrade` hook Job runs `alembic upgrade head` as `raas_migrator`.
-- **Values files:** `values-dev.yaml`, `values-staging.yaml`, `values-prod.yaml`. Prod pins image digests.
+- **Migrations:** a `pre-install,pre-upgrade` hook Job runs `alembic upgrade heads` as `raas_migrator`. `heads` covers both the app branch and the Procrastinate branch.
+  - The Job's ServiceAccount, SecretProviderClass and NetworkPolicy are hooks too, at weight −10. They must exist before the release's regular resources do.
+  - The Job uses its **own workload identity and vault**. Only it can read the schema-owner credentials.
+  - A failed Job is kept for its logs. `helm --atomic` rolls back workloads, never the database, which is why migrations are expand/contract.
+- **Values files:** `values-dev.yaml`, `values-staging.yaml`, `values-prod.yaml`.
+  - `cd.yml` always deploys by digest. Staging and prod set `global.requireDigests`, so a missing digest fails the render.
+  - Registry, tenant, identities, vault names and hostnames come from the environment's variable group. No values file holds an identifier.
+- **Secrets:** Key Vault through the Secrets Store CSI driver.
+  - Each component gets its own SecretProviderClass and synced Secret, holding only the objects that component lists.
+  - Env vars pick up a rotated secret on the next rollout.
+
+  | Key Vault secret | Env var | Used by |
+  |---|---|---|
+  | `raas-database-url` | `RAAS_DATABASE_URL` (SQLAlchemy URL, `raas_app`) | api, worker |
+  | `raas-redis-url` | `RAAS_REDIS_URL` | api, worker |
+  | `raas-qdrant-api-key` | `RAAS_QDRANT_API_KEY` | api, worker |
+  | `raas-litellm-api-key` | `RAAS_LITELLM_API_KEY` (per-environment virtual key) | api, worker |
+  | `raas-keda-postgres-connection` | `RAAS_KEDA_POSTGRES_CONNECTION` (libpq URL; KEDA reads queue depth) | worker |
+  | `raas-web-session-secret` | `RAAS_SESSION_SECRET` (≥ 32 chars) | web |
+  | `raas-migrator-database-url` (**migrator vault**) | `RAAS_MIGRATOR_DATABASE_URL` | migrate Job |
+  | `raas-appinsights-connection-string` (written by Bicep) | n/a (OTel exporter, Phase 1) | n/a |
+
+- **Pod hardening:**
+  - Non-root (uid 10001), read-only root filesystem with `emptyDir` writable paths, all capabilities dropped, `RuntimeDefault` seccomp.
+  - No ServiceAccount token mounted. Workload Identity projects its own.
+  - NetworkPolicies, default-deny:
+    - web accepts traffic from the gateway;
+    - api accepts traffic from web and the gateway (webhook paths);
+    - egress is DNS plus the managed-service ports, narrowed to private-endpoint ranges in prod.
+- **Phase 0 limitation:** the web app has no IdP yet.
+  - dev runs `RAAS_API_MODE=mock`: demo login, demo data.
+  - staging and prod are `live` but unusable until Auth.js + Keycloak lands in Phase 0b.
 - **Platform releases** live in a separate pipeline: Keycloak, LiteLLM, TEI reranker (GPU pool), Redis (if not managed), OTel Collector.
 
 ## Azure DevOps
@@ -46,8 +76,16 @@ All images:
   - AKS: Kubernetes connection, or ARM with workload identity federation.
 
 ## New Azure resources (Bicep, `deploy/infra/bicep`)
-- Storage account: private endpoint, versioning, soft delete, plus an immutable container for audit exports.
-- Key Vault (RBAC mode).
+- Storage account:
+  - Entra-only access (no shared keys).
+  - Private endpoint when a subnet is supplied.
+  - Versioning, change feed, 30-day soft delete.
+  - Containers `documents`, `artifacts`, `embeddings`, `exports`.
+  - An `audit` container under a time-based immutability policy (left unlocked; lock it once retention is agreed).
+- Two Key Vaults (RBAC mode, purge protection):
+  - runtime secrets, readable by the app identity;
+  - migrator credentials, readable only by the migrate identity.
+- Two user-assigned identities, federated with `<release>-app` and `<release>-migrate` in the release namespace.
 - Azure Managed Redis.
 - Log Analytics + Application Insights.
 - Azure OpenAI deployments (chat + embeddings).

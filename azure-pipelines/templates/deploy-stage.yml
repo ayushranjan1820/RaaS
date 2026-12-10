@@ -1,0 +1,79 @@
+# One environment: helm upgrade --install --atomic --wait with the digests built in the `build`
+# stage, then smoke tests. Approvals/checks live on the ADO Environment `raas-<environment>`.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, staging, prod]
+  - name: dependsOn
+    type: object
+    default: [build]
+
+stages:
+  - stage: deploy_${{ parameters.environment }}
+    displayName: Deploy ${{ parameters.environment }}
+    dependsOn: ${{ parameters.dependsOn }}
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    variables:
+      - group: raas-shared
+      - group: raas-${{ parameters.environment }}
+      - name: imageTag
+        value: $[ stageDependencies.build.images.outputs['push.imageTag'] ]
+      - name: backendDigest
+        value: $[ stageDependencies.build.images.outputs['push.backendDigest'] ]
+      - name: webDigest
+        value: $[ stageDependencies.build.images.outputs['push.webDigest'] ]
+    jobs:
+      - deployment: helm
+        displayName: helm upgrade (${{ parameters.environment }})
+        environment: raas-${{ parameters.environment }}
+        pool:
+          vmImage: ${{ variables.VM_IMAGE }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: HelmInstaller@1
+                  displayName: Install Helm $(HELM_VERSION)
+                  inputs:
+                    helmVersionToInstall: $(HELM_VERSION)
+
+                - task: AzureCLI@2
+                  displayName: Deploy and smoke test
+                  inputs:
+                    azureSubscription: ${{ variables.armServiceConnection }}
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      az aks get-credentials -g "$(AKS_RESOURCE_GROUP)" -n "$(AKS_CLUSTER)" --overwrite-existing
+                      command -v kubelogin >/dev/null || az aks install-cli
+                      kubelogin convert-kubeconfig -l azurecli
+
+                      helm upgrade --install raas deploy/helm/raas \
+                        --namespace "$(K8S_NAMESPACE)" --create-namespace \
+                        -f deploy/helm/raas/values-${{ parameters.environment }}.yaml \
+                        --set global.image.registry="$(ACR_LOGIN_SERVER)" \
+                        --set global.image.tag="$(imageTag)" \
+                        --set images.backend.digest="$(backendDigest)" \
+                        --set images.web.digest="$(webDigest)" \
+                        --set azure.tenantId="$(AZURE_TENANT_ID)" \
+                        --set azure.keyVaultName="$(KEY_VAULT_NAME)" \
+                        --set azure.migrateKeyVaultName="$(MIGRATE_KEY_VAULT_NAME)" \
+                        --set azure.appIdentityClientId="$(APP_IDENTITY_CLIENT_ID)" \
+                        --set azure.migrateIdentityClientId="$(MIGRATE_IDENTITY_CLIENT_ID)" \
+                        --set config.RAAS_OIDC_ISSUER="$(OIDC_ISSUER)" \
+                        --set config.RAAS_QDRANT_URL="$(QDRANT_URL)" \
+                        --set-json "route.hostnames=[\"$(PUBLIC_HOSTNAME)\"]" \
+                        --atomic --wait --timeout 15m
+
+                      ns="$(K8S_NAMESPACE)"
+                      for d in raas-api raas-worker raas-web; do
+                        kubectl -n "$ns" rollout status "deploy/$d" --timeout=5m
+                      done
+                      # NetworkPolicies only let web reach the API, so probe from inside the web pod.
+                      kubectl -n "$ns" exec deploy/raas-web -- node -e \
+                        "fetch('http://raas-api:8000/readyz').then(r=>{console.log('api /readyz', r.status);process.exit(r.ok?0:1)}).catch(e=>{console.error(e);process.exit(1)})"
+                      kubectl -n "$ns" exec deploy/raas-web -- node -e \
+                        "fetch('http://127.0.0.1:3000/api/health').then(r=>{console.log('web /api/health', r.status);process.exit(r.ok?0:1)}).catch(e=>{console.error(e);process.exit(1)})"

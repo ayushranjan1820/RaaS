@@ -1,0 +1,273 @@
+{{- /*
+Generic component template: one Deployment (+ Service, SecretProviderClass, HPA or KEDA
+ScaledObject, PodDisruptionBudget, NetworkPolicy) per enabled entry in .Values.components.
+*/ -}}
+{{- $root := . -}}
+{{- $fullname := include "raas.fullname" . -}}
+{{- range $name, $c := .Values.components }}
+{{- if $c.enabled }}
+{{- $resName := printf "%s-%s" $fullname $name }}
+{{- $sel := dict "root" $root "component" $name }}
+{{- $hasSecrets := not (empty $c.secrets) }}
+{{- $autoscaling := $c.autoscaling | default (dict) }}
+{{- if $hasSecrets }}
+---
+{{ include "raas.secretProviderClass" (dict "root" $root "name" $resName "clientId" $root.Values.azure.appIdentityClientId "objects" $c.secrets "hook" false) }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $resName }}
+  labels:
+    {{- include "raas.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  {{- if not $autoscaling.enabled }}
+  replicas: {{ $c.replicas | default 1 }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "raas.selectorLabels" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "raas.selectorLabels" $sel | nindent 8 }}
+        azure.workload.identity/use: "true"
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmap.yaml") $root | sha256sum }}
+    spec:
+      serviceAccountName: {{ $fullname }}-app
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ $c.terminationGracePeriodSeconds | default 30 }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "raas.selectorLabels" $sel | nindent 14 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "raas.image" (dict "root" $root "key" $c.image) | quote }}
+          imagePullPolicy: {{ $root.Values.global.image.pullPolicy }}
+          {{- with $c.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $c.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if $c.port }}
+          ports:
+            - name: http
+              containerPort: {{ $c.port }}
+              protocol: TCP
+          {{- end }}
+          {{- if or $c.useConfig $hasSecrets }}
+          envFrom:
+            {{- if $c.useConfig }}
+            - configMapRef:
+                name: {{ $fullname }}-config
+            {{- end }}
+            {{- if $hasSecrets }}
+            - secretRef:
+                name: {{ $resName }}
+            {{- end }}
+          {{- end }}
+          env:
+            - name: RAAS_ENVIRONMENT
+              value: {{ $root.Values.global.environment | quote }}
+            - name: RAAS_SERVICE_NAME
+              value: {{ $name | quote }}
+            {{- range $key, $value := $c.env }}
+            - name: {{ $key }}
+              value: {{ tpl (toString $value) $root | quote }}
+            {{- end }}
+          {{- if and $c.port $c.probes }}
+          {{- with $c.probes.readiness }}
+          readinessProbe:
+            httpGet: { path: {{ . }}, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- end }}
+          {{- with $c.probes.liveness }}
+          startupProbe:
+            httpGet: { path: {{ . }}, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: {{ . }}, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- end }}
+          {{- end }}
+          {{- with $c.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            {{- range $i, $path := $c.writablePaths }}
+            - name: writable-{{ $i }}
+              mountPath: {{ $path }}
+            {{- end }}
+            {{- if $hasSecrets }}
+            - name: secrets-store
+              mountPath: /mnt/secrets-store
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- range $i, $path := $c.writablePaths }}
+        - name: writable-{{ $i }}
+          emptyDir:
+            sizeLimit: 512Mi
+        {{- end }}
+        {{- if $hasSecrets }}
+        - name: secrets-store
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: {{ $resName }}
+        {{- end }}
+{{- if $c.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $resName }}
+  labels:
+    {{- include "raas.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "raas.selectorLabels" $sel | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $c.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- if and $autoscaling.enabled (eq ($autoscaling.type | default "hpa") "hpa") }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $resName }}
+  labels:
+    {{- include "raas.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $resName }}
+  minReplicas: {{ $autoscaling.minReplicas | default 1 }}
+  maxReplicas: {{ $autoscaling.maxReplicas | default 3 }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $autoscaling.targetCPU | default 70 }}
+{{- end }}
+{{- if and $autoscaling.enabled (eq ($autoscaling.type | default "hpa") "keda") }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $resName }}
+  labels:
+    {{- include "raas.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  scaleTargetRef:
+    name: {{ $resName }}
+  minReplicaCount: {{ $autoscaling.minReplicas | default 0 }}
+  maxReplicaCount: {{ $autoscaling.maxReplicas | default 5 }}
+  pollingInterval: 15
+  cooldownPeriod: 300
+  triggers:
+    - type: postgresql
+      metadata:
+        connectionFromEnv: {{ required (printf "components.%s.autoscaling.connectionEnv is required for keda" $name) $autoscaling.connectionEnv }}
+        query: {{ include "raas.queueDepthQuery" $autoscaling.queues | quote }}
+        targetQueryValue: {{ $autoscaling.targetQueueDepth | default 20 | toString | quote }}
+        activationTargetQueryValue: "0"
+{{- end }}
+{{- with $c.pdb }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $resName }}
+  labels:
+    {{- include "raas.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  {{- toYaml . | nindent 2 }}
+  selector:
+    matchLabels:
+      {{- include "raas.selectorLabels" $sel | nindent 6 }}
+{{- end }}
+{{- if $root.Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $resName }}
+  labels:
+    {{- include "raas.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "raas.selectorLabels" $sel | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  {{- if and $c.port (or $c.ingressFrom $c.ingressFromGateway) }}
+  ingress:
+    {{- range $c.ingressFrom }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "raas.selectorLabels" (dict "root" $root "component" .) | nindent 14 }}
+      ports:
+        - { port: {{ $c.port }}, protocol: TCP }
+    {{- end }}
+    {{- if $c.ingressFromGateway }}
+    - from:
+        {{- toYaml $root.Values.networkPolicy.gatewayPeers | nindent 8 }}
+      ports:
+        - { port: {{ $c.port }}, protocol: TCP }
+    {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
+  egress:
+    {{- include "raas.dnsEgress" $root | nindent 4 }}
+    {{- range $c.egressTo }}
+    {{- $target := required (printf "components.%s.egressTo: unknown component %s" $name .) (index $root.Values.components .) }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "raas.selectorLabels" (dict "root" $root "component" .) | nindent 14 }}
+      ports:
+        - { port: {{ required (printf "components.%s has no port" .) $target.port }}, protocol: TCP }
+    {{- end }}
+    {{- with $root.Values.networkPolicy.egress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,59 @@
+# Manual: provision or update one environment's Azure resources (deploy/infra/bicep).
+# Runs what-if first; the apply stage waits for the approval on Environment `raas-infra-<env>`.
+trigger: none
+pr: none
+
+parameters:
+  - name: environment
+    type: string
+    values: [dev, staging, prod]
+
+variables:
+  - template: variables.yml
+  - group: raas-${{ parameters.environment }}
+
+pool:
+  vmImage: ${{ variables.VM_IMAGE }}
+
+stages:
+  - stage: whatif
+    displayName: What-if (${{ parameters.environment }})
+    jobs:
+      - job: whatif
+        steps:
+          - task: AzureCLI@2
+            inputs:
+              azureSubscription: ${{ variables.armServiceConnection }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                export AKS_OIDC_ISSUER_URL="$(az aks show -g "$(AKS_RESOURCE_GROUP)" -n "$(AKS_CLUSTER)" --query oidcIssuerProfile.issuerUrl -o tsv)"
+                az deployment group what-if -g "$(INFRA_RESOURCE_GROUP)" \
+                  -f deploy/infra/bicep/main.bicep \
+                  -p deploy/infra/bicep/env/${{ parameters.environment }}.bicepparam
+
+  - stage: apply
+    displayName: Apply (${{ parameters.environment }})
+    dependsOn: whatif
+    jobs:
+      - deployment: apply
+        environment: raas-infra-${{ parameters.environment }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: AzureCLI@2
+                  inputs:
+                    azureSubscription: ${{ variables.armServiceConnection }}
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      export AKS_OIDC_ISSUER_URL="$(az aks show -g "$(AKS_RESOURCE_GROUP)" -n "$(AKS_CLUSTER)" --query oidcIssuerProfile.issuerUrl -o tsv)"
+                      az deployment group create -g "$(INFRA_RESOURCE_GROUP)" -n "raas-${{ parameters.environment }}-$(Build.BuildId)" \
+                        -f deploy/infra/bicep/main.bicep \
+                        -p deploy/infra/bicep/env/${{ parameters.environment }}.bicepparam \
+                        --query properties.outputs -o jsonc
+                      echo "Copy these outputs into the raas-${{ parameters.environment }} variable group."

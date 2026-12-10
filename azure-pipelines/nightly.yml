@@ -1,0 +1,66 @@
+# Nightly on main: full test suite, dependency audits and a repository scan. The retrieval and
+# answer-quality eval suite joins in Phase 1 (evals/), and the Qdrant rebuild drill in Phase 1–2.
+trigger: none
+pr: none
+
+schedules:
+  - cron: '17 2 * * *'   # 02:17 UTC
+    displayName: Nightly
+    branches:
+      include: [main]
+    always: true
+
+variables:
+  - template: variables.yml
+
+pool:
+  vmImage: ${{ variables.VM_IMAGE }}
+
+resources:
+  containers:
+    - container: postgres
+      image: postgres:16-bookworm
+      ports: ['5432:5432']
+      env:
+        POSTGRES_PASSWORD: postgres
+
+jobs:
+  - job: tests
+    displayName: Full Python + web test suites
+    services:
+      postgres: postgres
+    variables:
+      RAAS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      RAAS_REQUIRE_INTEGRATION: '1'
+    steps:
+      - template: templates/setup-python.yml
+      - bash: uv run pytest -W error::DeprecationWarning
+        displayName: pytest (all)
+      - template: templates/setup-node.yml
+      - bash: pnpm -r --if-present test
+        displayName: vitest
+
+  - job: audit
+    displayName: Dependency audits
+    steps:
+      - template: templates/setup-python.yml
+        parameters:
+          sync: false
+      - bash: |
+          set -euo pipefail
+          uv export --frozen --all-packages --no-dev --format requirements.txt -o /tmp/requirements.txt
+          uvx pip-audit --strict --disable-pip -r /tmp/requirements.txt
+        displayName: pip-audit (locked runtime dependencies)
+      - template: templates/setup-node.yml
+      - bash: pnpm audit --prod --audit-level high
+        displayName: pnpm audit (production dependencies)
+
+  - job: scan
+    displayName: Trivy repository scan (vulnerabilities, secrets, misconfiguration)
+    steps:
+      - bash: |
+          set -euo pipefail
+          docker run --rm -v "$(Build.SourcesDirectory):/src" "aquasec/trivy:$(TRIVY_VERSION)" \
+            fs --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
+            --scanners vuln,secret,misconfig /src
+        displayName: trivy fs

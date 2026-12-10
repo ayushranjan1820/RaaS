@@ -1,0 +1,61 @@
+# Build every image, gate on Trivy (fixable CRITICAL vulnerabilities fail the build), write an
+# SPDX SBOM per image, and optionally push to ACR and publish the pushed digests as outputs
+# (push.imageTag, push.backendDigest, push.webDigest).
+parameters:
+  - name: push
+    type: boolean
+    default: false
+  - name: images
+    type: object
+    default:
+      - { name: backend, dockerfile: deploy/docker/backend.Dockerfile }
+      - { name: web, dockerfile: deploy/docker/web.Dockerfile }
+
+steps:
+  - bash: |
+      set -euo pipefail
+      tag="$(git rev-parse --short=8 HEAD)-$(Build.BuildId)"
+      echo "##vso[task.setvariable variable=IMAGE_TAG]$tag"
+      mkdir -p "$(Build.ArtifactStagingDirectory)/sbom" "$(Pipeline.Workspace)/.trivy"
+    displayName: Image tag
+
+  - ${{ each image in parameters.images }}:
+      - bash: |
+          set -euo pipefail
+          ref="${ACR_LOGIN_SERVER:-local}/raas-${{ image.name }}:$(IMAGE_TAG)"
+          DOCKER_BUILDKIT=1 docker build --pull --file "${{ image.dockerfile }}" --tag "$ref" \
+            --label "org.opencontainers.image.revision=$(Build.SourceVersion)" \
+            --label "org.opencontainers.image.source=$(Build.Repository.Uri)" .
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$(Pipeline.Workspace)/.trivy:/root/.cache" "aquasec/trivy:$(TRIVY_VERSION)" \
+            image --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress "$ref"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$(Build.ArtifactStagingDirectory)/sbom:/out" "anchore/syft:$(SYFT_VERSION)" \
+            "docker:$ref" -o "spdx-json=/out/raas-${{ image.name }}.spdx.json"
+        displayName: Build + scan raas-${{ image.name }}
+
+  - ${{ if parameters.push }}:
+      - task: Docker@2
+        displayName: Log in to ACR
+        inputs:
+          command: login
+          containerRegistry: ${{ variables.acrServiceConnection }}
+
+      - bash: |
+          set -euo pipefail
+          echo "##vso[task.setvariable variable=imageTag;isOutput=true]$(IMAGE_TAG)"
+          for name in ${{ join(' ', parameters.images.*.name) }}; do
+            ref="$ACR_LOGIN_SERVER/raas-$name:$(IMAGE_TAG)"
+            docker push "$ref"
+            digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$ref" | cut -d@ -f2)"
+            echo "raas-$name@$digest"
+            echo "##vso[task.setvariable variable=${name}Digest;isOutput=true]$digest"
+          done
+        name: push
+        displayName: Push images and record digests
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish SBOMs
+    inputs:
+      targetPath: $(Build.ArtifactStagingDirectory)/sbom
+      artifact: sbom

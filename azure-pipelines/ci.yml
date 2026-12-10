@@ -1,0 +1,158 @@
+# PR validation — set as the build validation policy on main. Each job runs only when its area
+# changed (pipeline edits run everything).
+trigger: none
+
+pr:
+  branches:
+    include: [main]
+  paths:
+    exclude: ['docs/**', '**/*.md']
+
+variables:
+  - template: variables.yml
+
+pool:
+  vmImage: ${{ variables.VM_IMAGE }}
+
+resources:
+  containers:
+    - container: postgres
+      image: postgres:16-bookworm
+      ports: ['5432:5432']
+      env:
+        POSTGRES_PASSWORD: postgres
+
+stages:
+  - stage: validate
+    jobs:
+      - job: changes
+        displayName: Detect changed areas
+        steps:
+          - checkout: self
+            fetchDepth: 0
+          - bash: |
+              set -euo pipefail
+              if [ "$(Build.Reason)" = "PullRequest" ]; then
+                target="${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}"
+                git fetch --no-tags origin "$target"
+                changed="$(git diff --name-only "origin/$target"...HEAD)"
+              else
+                changed="$(git ls-files)"
+              fi
+              echo "$changed"
+              all=false
+              echo "$changed" | grep -Eq '^azure-pipelines/' && all=true
+              flag() {
+                if [ "$all" = true ] || echo "$changed" | grep -Eq "$2"; then v=true; else v=false; fi
+                echo "$1=$v"
+                echo "##vso[task.setvariable variable=$1;isOutput=true]$v"
+              }
+              flag python '^(packages/|apps/(api|worker)/|scripts/|deploy/sql/|pyproject\.toml|uv\.lock|\.python-version|conftest\.py)'
+              flag web '^(apps/web/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)'
+              flag helm '^deploy/helm/'
+              flag bicep '^deploy/infra/'
+              flag docker '^(deploy/docker/|apps/|packages/|uv\.lock|pnpm-lock\.yaml|\.python-version|\.dockerignore)'
+            name: detect
+            displayName: Compare with the target branch
+
+      - job: python
+        displayName: Python (ruff, mypy, import-linter, pytest + isolation suite)
+        dependsOn: changes
+        condition: eq(dependencies.changes.outputs['detect.python'], 'true')
+        services:
+          postgres: postgres
+        variables:
+          RAAS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          RAAS_REQUIRE_INTEGRATION: '1'
+        steps:
+          - template: templates/setup-python.yml
+          - bash: uv run ruff check . && uv run ruff format --check .
+            displayName: ruff
+          - bash: uv run mypy packages/core/src apps/api/src apps/worker/src scripts/run.py
+            displayName: mypy
+          - bash: uv run lint-imports
+            displayName: import-linter
+          - bash: |
+              set -euo pipefail
+              command -v psql
+              uv run pytest -W error::DeprecationWarning --junitxml=$(Common.TestResultsDirectory)/pytest.xml
+            displayName: pytest (unit + integration, incl. tenant isolation)
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFiles: $(Common.TestResultsDirectory)/pytest.xml
+              testRunTitle: Python
+
+      - job: web
+        displayName: Web (eslint, tsc, vitest, build, Playwright + axe)
+        dependsOn: changes
+        condition: eq(dependencies.changes.outputs['detect.web'], 'true')
+        steps:
+          - template: templates/setup-node.yml
+          - bash: pnpm --filter @raas/web lint && pnpm --filter @raas/web typecheck
+            displayName: eslint + tsc
+          - bash: pnpm --filter @raas/web test
+            displayName: vitest
+          - bash: pnpm --filter @raas/web build
+            displayName: next build
+          - bash: |
+              set -euo pipefail
+              cd apps/web
+              pnpm exec playwright install --with-deps chromium
+              pnpm exec playwright test --trace off
+            displayName: Playwright e2e + axe
+
+      - job: helm
+        displayName: Helm (lint + kubeconform)
+        dependsOn: changes
+        condition: eq(dependencies.changes.outputs['detect.helm'], 'true')
+        steps:
+          - task: HelmInstaller@1
+            inputs:
+              helmVersionToInstall: $(HELM_VERSION)
+          - bash: |
+              set -euo pipefail
+              curl -fsSL "https://github.com/yannh/kubeconform/releases/download/$(KUBECONFORM_VERSION)/kubeconform-linux-amd64.tar.gz" | tar -xz -C /tmp kubeconform
+              digest="sha256:$(printf '0%.0s' $(seq 64))"
+              for env in dev staging prod; do
+                args=(-f deploy/helm/raas/values-$env.yaml
+                  --set global.image.registry=ci.azurecr.io --set global.image.tag=ci
+                  --set images.backend.digest=$digest --set images.web.digest=$digest
+                  --set azure.tenantId=00000000-0000-0000-0000-000000000000
+                  --set azure.keyVaultName=kv-ci --set azure.migrateKeyVaultName=kvm-ci
+                  --set azure.appIdentityClientId=00000000-0000-0000-0000-000000000001
+                  --set azure.migrateIdentityClientId=00000000-0000-0000-0000-000000000002
+                  --set-json 'route.hostnames=["ci.example.com"]')
+                helm lint --strict deploy/helm/raas "${args[@]}"
+                helm template raas deploy/helm/raas --namespace raas-$env "${args[@]}" \
+                  | /tmp/kubeconform -strict -summary -kubernetes-version "$(KUBERNETES_VERSION)" \
+                      -schema-location default \
+                      -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+              done
+            displayName: helm lint + template | kubeconform (dev, staging, prod)
+
+      - job: bicep
+        displayName: Bicep (build + lint)
+        dependsOn: changes
+        condition: eq(dependencies.changes.outputs['detect.bicep'], 'true')
+        steps:
+          - bash: |
+              set -euo pipefail
+              az bicep install
+              az bicep build --file deploy/infra/bicep/main.bicep --stdout > /dev/null
+              az bicep lint --file deploy/infra/bicep/main.bicep
+              for env in dev staging prod; do
+                AKS_OIDC_ISSUER_URL=https://issuer.example/ az bicep build-params \
+                  --file deploy/infra/bicep/env/$env.bicepparam --stdout > /dev/null
+              done
+            displayName: az bicep build / lint / build-params
+
+      - job: docker
+        displayName: Images (build + Trivy + SBOM)
+        dependsOn: changes
+        condition: eq(dependencies.changes.outputs['detect.docker'], 'true')
+        timeoutInMinutes: 45
+        steps:
+          - template: templates/build-images.yml
+            parameters:
+              push: false

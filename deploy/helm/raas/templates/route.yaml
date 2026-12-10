@@ -1,0 +1,74 @@
+{{- /* Public entry: provider webhooks → api; everything else → web (the BFF). */ -}}
+{{- $fullname := include "raas.fullname" . -}}
+{{- $apiPort := .Values.components.api.port -}}
+{{- $webPort := .Values.components.web.port -}}
+{{- if and (or .Values.route.gateway.enabled .Values.route.ingress.enabled) (not .Values.route.hostnames) }}
+{{- fail "route.hostnames is required when routing is enabled" }}
+{{- end }}
+{{- if .Values.route.gateway.enabled }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "raas.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    {{- toYaml .Values.route.gateway.parentRefs | nindent 4 }}
+  hostnames:
+    {{- toYaml .Values.route.hostnames | nindent 4 }}
+  rules:
+    {{- range .Values.route.apiPathPrefixes }}
+    - matches:
+        - path: { type: PathPrefix, value: {{ . | quote }} }
+      backendRefs:
+        - name: {{ $fullname }}-api
+          port: {{ $apiPort }}
+    {{- end }}
+    - matches:
+        - path: { type: PathPrefix, value: "/" }
+      backendRefs:
+        - name: {{ $fullname }}-web
+          port: {{ $webPort }}
+{{- end }}
+{{- if .Values.route.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "raas.labels" . | nindent 4 }}
+  {{- with .Values.route.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.route.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.route.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $.Values.route.hostnames }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          {{- range $.Values.route.apiPathPrefixes }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-api
+                port: { number: {{ $apiPort }} }
+          {{- end }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-web
+                port: { number: {{ $webPort }} }
+    {{- end }}
+{{- end }}
