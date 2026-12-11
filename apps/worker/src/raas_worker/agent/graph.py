@@ -1,6 +1,10 @@
 """
-The per-question answer graph (LangGraph): retrieve → draft → judge → score, with at most one
-redraft when verification fails.
+The per-question answer graph (LangGraph): retrieve → verify_live → draft → judge → score, with
+at most one redraft when verification fails.
+
+`verify_live` runs read-only checks of the tenant's systems through the MCP gateway (Phase 3).
+The evidence is shown to the drafter as data, attached to the answer, and compared with the
+short value: an affirmative answer a failing check contradicts goes to a human.
 
 The graph is pure computation over typed state: it reads (retrieval through the tenant's RLS
 session) and calls models, but it writes nothing. `answer.py` persists the final state in one
@@ -19,6 +23,7 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from raas_core.answering import live
 from raas_core.answering.confidence import Confidence, Signals, score
 from raas_core.answering.formats import AnswerFormat
 from raas_core.answering.judge import JUDGE_TASK, JudgeInput, JudgeOutput, support_ratio
@@ -32,12 +37,14 @@ from raas_core.retrieval.service import (
     RetrievedChunk,
     SearchResult,
 )
+from raas_worker.agent.verify import VerifyResult
 
 MAX_DRAFTS = 2
 RETRIEVE_LIMIT = 8
 
 
 Search = Callable[["QuestionContext"], Awaitable[SearchResult]]
+Verify = Callable[["QuestionContext"], Awaitable[VerifyResult]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +54,7 @@ class Deps:
     budget: Budget
     policy: Policy
     threshold: float
+    verify: Verify | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +72,7 @@ class AnswerState(TypedDict, total=False):
     chunks: list[RetrievedChunk]
     queries: list[str]
     reranked: bool
+    live: VerifyResult
     drafts: int
     feedback: list[str]
     drafted: DraftedAnswer
@@ -100,8 +109,14 @@ def build_graph(deps: Deps) -> Any:
         found = await deps.search(state["ctx"])
         return {"chunks": found.chunks, "queries": found.queries, "reranked": found.reranked}
 
+    async def verify_live(state: AnswerState) -> AnswerState:
+        if deps.verify is None:
+            return {"live": VerifyResult()}
+        return {"live": await deps.verify(state["ctx"])}
+
     async def draft(state: AnswerState) -> AnswerState:
         ctx = state["ctx"]
+        note = live.guidance(state["live"].evidence) if "live" in state else None
         drafted = await draft_answer(
             deps.llm,
             question=ctx.question,
@@ -109,7 +124,7 @@ def build_graph(deps: Deps) -> Any:
             budget=deps.budget,
             answer_format=ctx.answer_format,
             section=ctx.section,
-            guidance=[*ctx.guidance, *state.get("feedback", [])],
+            guidance=[*ctx.guidance, *([note] if note else []), *state.get("feedback", [])],
             policy=deps.policy,
         )
         return {
@@ -142,6 +157,12 @@ def build_graph(deps: Deps) -> Any:
             and not verdict.short_value_supported
         ):
             flags.append("unsupported_short_value")
+        checked = live.compare(
+            None if drafted.abstained else drafted.output.short_value,
+            state["live"].evidence if "live" in state else (),
+        )
+        if checked.contradiction:
+            flags.append("live_contradiction")
         top = state["chunks"][0].rerank_score if state["chunks"] and state["reranked"] else None
         confidence = score(
             Signals(
@@ -150,6 +171,7 @@ def build_graph(deps: Deps) -> Any:
                 abstained=drafted.abstained,
                 flags=frozenset(flags),
                 retrieval=top,
+                live=checked.agreement,
             ),
             deps.threshold,
         )
@@ -171,12 +193,14 @@ def build_graph(deps: Deps) -> Any:
 
     graph = StateGraph(AnswerState)
     graph.add_node("retrieve", retrieve)
+    graph.add_node("verify_live", verify_live)
     graph.add_node("draft", draft)
     graph.add_node("judge", judge)
     graph.add_node("score", score_answer)
     graph.add_node("redraft", redraft)
     graph.add_edge(START, "retrieve")
-    graph.add_edge("retrieve", "draft")
+    graph.add_edge("retrieve", "verify_live")
+    graph.add_edge("verify_live", "draft")
     graph.add_edge("draft", "judge")
     graph.add_edge("judge", "score")
     graph.add_conditional_edges("score", route, {"redraft": "redraft", END: END})

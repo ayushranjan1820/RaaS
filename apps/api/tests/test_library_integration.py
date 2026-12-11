@@ -54,7 +54,7 @@ async def test_approved_answer_is_reused_by_the_next_questionnaire(
     [q] = await questions(first)
     assert q.status == "ready"
     drafted = await _current_answer(q.id)
-    assert drafted.provenance["graph_version"] == "answer-v2"
+    assert drafted.provenance["graph_version"] == "answer-v3"
     await _approve(drafting_client, q.id)
 
     [entry] = await _library()

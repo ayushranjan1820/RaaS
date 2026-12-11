@@ -2276,6 +2276,7 @@ version = "0.1.0"
 source = { editable = "apps/worker" }
 dependencies = [
     { name = "defusedxml" },
+    { name = "fastmcp" },
     { name = "langgraph" },
     { name = "openpyxl" },
     { name = "pypdfium2" },
@@ -2286,6 +2287,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1" },
+    { name = "fastmcp", specifier = ">=4.2" },
     { name = "langgraph", specifier = ">=1.3.2" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pypdfium2", specifier = ">=4.30" },

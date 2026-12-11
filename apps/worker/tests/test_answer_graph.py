@@ -188,3 +188,75 @@ async def test_offline_backend_abstains_without_passages() -> None:
     assert state["drafted"].abstained
     assert state["drafts"] == 1  # abstentions are not redrafted
     assert "insufficient_evidence" in state["confidence"].reasons
+
+
+def _evidence(passing: bool | None, claim: str = "Customer storage is encrypted at rest") -> Any:
+    from datetime import UTC, datetime
+
+    from raas_core.connectors import Evidence
+
+    return Evidence(
+        claim=claim,
+        value=passing,
+        passing=passing,
+        source_ref="https://portal.azure.com/x",
+        checked_at=datetime.now(UTC),
+        connector="azure",
+        tool="get_storage_encryption_summary",
+    )
+
+
+def _verify_with(*evidence: Any) -> Any:
+    from raas_worker.agent.verify import VerifyResult
+
+    async def verify(ctx: QuestionContext) -> VerifyResult:
+        return VerifyResult(
+            evidence=tuple(evidence), tools=("azure.get_storage_encryption_summary",)
+        )
+
+    return verify
+
+
+async def test_live_evidence_is_shown_to_the_drafter_and_raises_confidence() -> None:
+    from dataclasses import replace
+
+    anthropic, openai = Scripted([_draft(AES)]), Scripted([_verdict("supported")])
+    base = _deps(anthropic, openai, [_chunk(AES)])
+    state = await run_graph(replace(base, verify=_verify_with(_evidence(True))), _ctx())
+    prompt = anthropic.calls[0].user
+    assert "Live checks of the company's own systems" in prompt
+    assert "E1 [azure.get_storage_encryption_summary, passing]" in prompt
+    assert state["flags"] == []
+    assert state["confidence"].breakdown["live"] == 1.0
+
+    anthropic2, openai2 = Scripted([_draft(AES)]), Scripted([_verdict("supported")])
+    without = await run_graph(_deps(anthropic2, openai2, [_chunk(AES)]), _ctx())
+    assert without["confidence"].value < state["confidence"].value
+    assert "Live checks" not in anthropic2.calls[0].user
+
+
+async def test_a_yes_contradicted_by_a_failing_check_goes_to_review() -> None:
+    from dataclasses import replace
+
+    anthropic, openai = Scripted([_draft(AES)]), Scripted([_verdict("supported")])
+    deps = replace(
+        _deps(anthropic, openai, [_chunk(AES)]),
+        verify=_verify_with(_evidence(True), _evidence(False, "All storage requires TLS 1.2")),
+    )
+    state = await run_graph(deps, _ctx())
+    assert "live_contradiction" in state["flags"]
+    assert state["confidence"].needs_review
+    assert "live_contradiction" in state["confidence"].reasons
+    # A contradiction is a human's call: no redraft to talk the answer out of it.
+    assert state["drafts"] == 1
+
+
+async def test_a_no_answer_is_not_second_guessed_by_live_checks() -> None:
+    from dataclasses import replace
+
+    anthropic = Scripted([_draft(AES, short="No")])
+    openai = Scripted([_verdict("supported")])
+    deps = replace(_deps(anthropic, openai, [_chunk(AES)]), verify=_verify_with(_evidence(False)))
+    state = await run_graph(deps, _ctx())
+    assert "live_contradiction" not in state["flags"]
+    assert state["confidence"].breakdown["live"] == 0.0

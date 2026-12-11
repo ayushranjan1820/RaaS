@@ -251,6 +251,7 @@ async def drafting_env(drafting_blobs):  # type: ignore[no-untyped-def]
         await session.execute(text("DELETE FROM documents"))
         await session.execute(text("DELETE FROM questionnaires"))
         await session.execute(text("DELETE FROM library_answers"))
+        await session.execute(text("DELETE FROM connectors"))
         await session.commit()
     async with db.unscoped_session() as session:
         await session.execute(text("DELETE FROM procrastinate_jobs"))

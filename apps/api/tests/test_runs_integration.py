@@ -197,7 +197,7 @@ async def test_full_run_drafts_clusters_routes_and_completes(client: httpx.Async
         lead = answers[qs[0].id]
         assert lead.short_value == "Yes"
         assert lead.citations[0]["valid"] is True
-        assert lead.provenance["graph_version"] == "answer-v2"
+        assert lead.provenance["graph_version"] == "answer-v3"
         assert lead.provenance["judge"]["claims"][0]["support"] == "supported"
         assert {c["task"] for c in lead.provenance["calls"]} == {
             "draft_answer",

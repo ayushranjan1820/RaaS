@@ -520,6 +520,10 @@ class Run(Base):
     estimate_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
     policy: Mapped[str] = mapped_column(String(32), nullable=False)
     graph_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Gateway connectors enabled when the run started: the most its run tokens may name.
+    connectors: Mapped[list[str]] = mapped_column(
+        ARRAY(String), nullable=False, server_default=text("'{}'")
+    )
     error: Mapped[str | None] = mapped_column(String(500))
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")

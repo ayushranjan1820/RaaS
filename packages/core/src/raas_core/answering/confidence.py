@@ -6,8 +6,8 @@ probability. v2 replaces the weights with isotonic calibration once ~500 reviewe
 (agent-harness LLD). Auto-approve stays disabled until then.
 
 Hard rules route an answer to review whatever its score: abstention, an invalid or missing
-citation, a cited SOC 2 exception, an expired source, a judge-reported contradiction, or a short
-value the judge could not ground.
+citation, a cited SOC 2 exception, an expired source, a judge-reported contradiction, a short
+value the judge could not ground, or an affirmative answer that a live check contradicts.
 """
 
 from __future__ import annotations
@@ -24,6 +24,9 @@ WEIGHTS = {
     "soc2_exception": -1.5,
     "expired_source": -1.0,
     "contradiction": -2.0,
+    # Live evidence (Phase 3): agreement of affirmative answers with passing checks.
+    "live": 1.0,
+    "live_contradiction": -2.5,
 }
 NEUTRAL_RETRIEVAL = 0.5
 ALWAYS_REVIEW = frozenset(
@@ -35,6 +38,7 @@ ALWAYS_REVIEW = frozenset(
         "expired_source",
         "contradiction",
         "unsupported_short_value",
+        "live_contradiction",
     }
 )
 
@@ -47,6 +51,8 @@ class Signals:
     flags: frozenset[str] = field(default_factory=frozenset)
     # Top rerank score in [0, 1] when a reranker ran; None leaves this signal neutral.
     retrieval: float | None = None
+    # Share of live checks that agree with an affirmative answer; None when none apply.
+    live: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +76,9 @@ def score(signals: Signals, threshold: float) -> Confidence:
         "soc2_exception": WEIGHTS["soc2_exception"] * ("soc2_exception" in signals.flags),
         "expired_source": WEIGHTS["expired_source"] * ("expired_source" in signals.flags),
         "contradiction": WEIGHTS["contradiction"] * ("contradiction" in signals.flags),
+        "live": WEIGHTS["live"] * (signals.live or 0.0),
+        "live_contradiction": WEIGHTS["live_contradiction"]
+        * ("live_contradiction" in signals.flags),
     }
     value = 1.0 / (1.0 + math.exp(-sum(terms.values())))
     reasons = sorted(signals.flags & ALWAYS_REVIEW)

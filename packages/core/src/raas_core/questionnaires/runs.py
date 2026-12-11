@@ -28,14 +28,23 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from raas_core.answering.formats import AnswerFormat
+from raas_core.connectors import CATALOG
 from raas_core.jobs import Queue, enqueue
 from raas_core.llm.budget import release, reserve
 from raas_core.llm.catalog import Alias, Policy, cost_usd, price_of, routes_for
-from raas_core.models import DEFAULT_TENANT_SETTINGS, Question, Questionnaire, Run, UsageLedger
+from raas_core.models import (
+    DEFAULT_TENANT_SETTINGS,
+    Connector,
+    Question,
+    Questionnaire,
+    Run,
+    UsageLedger,
+)
 from raas_core.questionnaires.events import emit
 from raas_core.settings import Settings, get_settings
 
-GRAPH_VERSION = "answer-v2"
+GRAPH_VERSION = "answer-v3"
+GATEWAY_CONNECTORS = tuple(k for k, spec in CATALOG.items() if spec.gateway)
 ANSWER_TASK = "run.answer_question"
 Scope = Literal["unanswered", "all"]
 
@@ -186,6 +195,17 @@ async def start_run(
     if budget > Decimal(str(settings.max_run_budget_usd)):
         raise RunError(f"The budget is above the {settings.max_run_budget_usd} USD limit")
 
+    connectors: list[str] = []
+    if (tenant_settings_raw or {}).get("live_verification", True):
+        connectors = sorted(
+            (
+                await session.execute(
+                    select(Connector.type).where(
+                        Connector.enabled.is_(True), Connector.type.in_(GATEWAY_CONNECTORS)
+                    )
+                )
+            ).scalars()
+        )
     run = Run(
         id=uuid.uuid4(),
         tenant_id=questionnaire.tenant_id,
@@ -196,6 +216,7 @@ async def start_run(
         estimate_usd=est.estimate_usd,
         policy=policy.value,
         graph_version=GRAPH_VERSION,
+        connectors=connectors,
         created_by=created_by,
     )
     session.add(run)

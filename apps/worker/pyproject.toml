@@ -11,6 +11,8 @@ dependencies = [
     "defusedxml>=0.7.1",
     "raas-core",
     "langgraph>=1.3.2",
+    # MCP client for live verification through the gateway.
+    "fastmcp>=4.2",
 ]
 
 [build-system]

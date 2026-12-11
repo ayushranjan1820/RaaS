@@ -8,7 +8,9 @@ Transactions are short and the graph runs between them, holding no locks:
    Skills are selected here (their bodies become drafting guidance and the first skill's topic
    becomes the question's topic), and the answer library is consulted: an approved, still
    current answer the run's scope may read is reused as is, and the graph does not run.
-2. graph: retrieve, draft, judge and score (model calls, no writes besides the usage ledger).
+2. graph: retrieve, verify live (read-only checks through the MCP gateway, limited to the
+   connectors snapshotted when the run started), draft, judge and score (model calls, no writes
+   besides the usage ledger and the gateway's call audit).
 3. persist: lock the question again; write the next answer version, provenance and, when the
    answer needs a human, a review task routed to the topic's owning group; copy the answer to
    cluster followers; bump the run.
@@ -54,10 +56,12 @@ from raas_worker.agent.graph import (
     AnswerState,
     Deps,
     QuestionContext,
+    Verify,
     retrieval_summary,
     run_graph,
     tenant_search,
 )
+from raas_worker.agent.verify import Verifier, VerifyRequest, VerifyResult, verifier
 
 log = logging.getLogger(__name__)
 
@@ -133,6 +137,7 @@ async def claim(tenant_id: uuid.UUID, run_id: uuid.UUID, question_id: uuid.UUID)
 
 def _answer_fields(state: AnswerState, skills: tuple[str, ...] = ()) -> dict[str, Any]:
     drafted = state["drafted"]
+    checked: VerifyResult = state.get("live") or VerifyResult()
     out = drafted.output
     confidence = state["confidence"]
     verdict = state["judged"].output
@@ -156,6 +161,10 @@ def _answer_fields(state: AnswerState, skills: tuple[str, ...] = ()) -> dict[str
             }
             for c in drafted.citations
         ],
+        "evidence": [
+            {"ref": f"E{i}", **e.model_dump(mode="json")}
+            for i, e in enumerate(checked.evidence, start=1)
+        ],
         "assumptions": list(out.assumptions),
         "flags": list(state["flags"]),
         "insufficient_evidence": out.insufficient_evidence,
@@ -164,6 +173,7 @@ def _answer_fields(state: AnswerState, skills: tuple[str, ...] = ()) -> dict[str
         "provenance": {
             "graph_version": GRAPH_VERSION,
             "skills": list(skills),
+            "live": checked.provenance(),
             "drafts": state["drafts"],
             "queries": state["queries"],
             "reranked": state["reranked"],
@@ -353,12 +363,28 @@ async def fail(tenant_id: uuid.UUID, run_id: uuid.UUID, question_id: uuid.UUID, 
         await count_finished(session, run_id, failed=len(group))
 
 
+def _verify(
+    live: Verifier, tenant_id: uuid.UUID, run: Run, question_id: uuid.UUID
+) -> Verify | None:
+    if not run.connectors:
+        return None
+    connectors = frozenset(run.connectors)
+
+    async def verify(ctx: QuestionContext) -> VerifyResult:
+        return await live.verify(
+            VerifyRequest(tenant_id, run.id, question_id, ctx.question, connectors)
+        )
+
+    return verify
+
+
 async def answer_question(
     llm: LLMClient,
     retrieval: RetrievalService,
     tenant_id: uuid.UUID,
     run_id: uuid.UUID,
     question_id: uuid.UUID,
+    live: Verifier | None = None,
 ) -> str:
     claimed = await claim(tenant_id, run_id, question_id)
     if isinstance(claimed, str):
@@ -378,6 +404,7 @@ async def answer_question(
         budget=LedgerBudget(tenant_id, run.budget_usd, run_id=run.id),
         policy=Policy(run.policy),
         threshold=claimed.threshold,
+        verify=_verify(live or verifier(), tenant_id, run, question_id),
     )
     state = await run_graph(deps, claimed.ctx)
     fields = _answer_fields(state, claimed.skills)
