@@ -580,6 +580,44 @@ class RunEvent(Base):
     created_at: Mapped[datetime] = _created_at()
 
 
+EXPORT_STATUSES = ("queued", "running", "ready", "failed")
+
+
+class Export(Base):
+    """A filled-in copy of a questionnaire: the original file with only answer cells changed."""
+
+    __tablename__ = "exports"
+    __table_args__ = (
+        CheckConstraint(f"status IN {_in(EXPORT_STATUSES)}", name="status_valid"),
+        Index("ix_exports_tenant_questionnaire", "tenant_id", "questionnaire_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    questionnaire_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questionnaires.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="queued")
+    include_unapproved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    blob_key: Mapped[str | None] = mapped_column(String(1024))
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    cells_written: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    # [{ref, cell, reason}] for answers that were not written (formula cells, missing sheet).
+    skipped: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    error: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 # Tables protected by RLS and the column holding the tenant id.
 RLS_TABLES: dict[str, str] = {
     "tenants": "id",
@@ -599,4 +637,5 @@ RLS_TABLES: dict[str, str] = {
     "runs": "tenant_id",
     "review_tasks": "tenant_id",
     "run_events": "tenant_id",
+    "exports": "tenant_id",
 }

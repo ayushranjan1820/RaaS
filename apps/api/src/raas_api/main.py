@@ -12,6 +12,7 @@ from raas_api import problems
 from raas_api.routers import (
     answers,
     documents,
+    exports,
     health,
     questionnaires,
     review,
@@ -69,6 +70,7 @@ def create_app() -> FastAPI:
     app.include_router(questionnaires.router)
     app.include_router(runs.router)
     app.include_router(review.router)
+    app.include_router(exports.router)
     return app
 
 

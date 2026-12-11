@@ -133,6 +133,22 @@ Human review happens after the graph has finished, on the persisted answer versi
   - Events: `uploaded`, `analyzed`, `mapped`, `run_started`, `question_started`, `question_answered`, `question_failed`, `question_reviewed`, `run_finished`, `questionnaire_completed`.
   - This needs no Redis: events commit in the same transaction as the change they report, so a client can never see an event for a change that rolled back.
 
+## Export (implemented in P2.5: `raas_worker.export`, `raas_core.questionnaires.export`)
+- **When an export may start.** `POST /questionnaires/{id}/exports` needs the questionnaire `completed` or `exported` (every question approved or skipped). `include_unapproved=true` also writes ready and needs-review drafts, but only when the tenant turned `require_signoff` off.
+- **How it runs.** The job (`export.questionnaire`, `export` queue, file-worker) fills a copy of the original and stores it under `questionnaires/{id}/exports/{export_id}/…-answered.xlsx`. A successful sign-off export sets the questionnaire `exported`. `GET /exports/{id}/download` is audited.
+- **Cell rules:**
+  - A short value goes to the answer cell, and the narrative to the narrative cell.
+  - Free text goes to the answer cell, or to the narrative cell when there is no answer cell.
+  - Skipped questions stay blank.
+- **XLSX is surgical OOXML patching, not an openpyxl round trip:**
+  - Every zip part except the target sheets is copied byte-for-byte.
+  - In a target sheet only the target `<c>` elements are replaced, or inserted in column and row order. They are written as inline strings that keep the cell's `s` style. The rest of the sheet XML is not re-serialised, so `mc:Ignorable` prefixes, `extLst`, data validations and shapes survive.
+  - Formula cells are never overwritten; they are reported as `skipped`.
+  - The patched sheet is re-checked by a strict XML parse.
+  - Golden tests assert that the zip diff is exactly the target sheet part, and that every non-target cell is unchanged.
+- **CSV** is rewritten with the original dialect (delimiter), BOM and line endings.
+- **DOCX export** arrives with DOCX intake (Phase 4).
+
 ## Confidence (v1 implemented in P2.3: `raas_core.answering.confidence`)
 - **v1 (heuristic, uncalibrated).** A logistic over:
   - bias −4
