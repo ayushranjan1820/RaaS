@@ -28,6 +28,10 @@ os.environ.setdefault("RAAS_AUTH_DEV_MODE", "true")
 os.environ.setdefault("RAAS_DEV_AUTH_SECRET", "test-only-dev-auth-secret-0123456789abcdef")
 # Model calls run the deterministic offline drafter unless a test injects its own providers.
 os.environ.setdefault("RAAS_LLM_BACKEND", "offline")
+# Connector credentials are sealed under a fixed test-only KEK; fixture connectors need no network.
+os.environ.setdefault("RAAS_VAULT_BACKEND", "local")
+os.environ.setdefault("RAAS_VAULT_LOCAL_KEK", "dGVzdC1vbmx5LWtlay0wMTIzNDU2Nzg5YWJjZGVmMDE=")
+os.environ.setdefault("RAAS_CONNECTORS_ALLOW_FIXTURES", "true")
 
 
 def _role_url(role: str, password: str) -> str:

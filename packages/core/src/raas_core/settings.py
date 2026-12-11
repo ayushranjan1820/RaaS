@@ -100,6 +100,41 @@ class Settings(BaseSettings):
     blob_connection_string: SecretStr | None = None
     blob_local_root: str = ".data/blobs"
 
+    # Connector credential vault (raas_core.vault): envelope encryption under a KEK held locally
+    # (local/test) or in Azure Key Vault, where only the MCP gateway may unwrap.
+    vault_backend: Literal["local", "azure_keyvault"] = "azure_keyvault"
+    vault_local_kek: SecretStr | None = None
+    vault_key_url: str = ""
+    # Signs the `state` of connector consent redirects (GitHub App install, Entra admin consent).
+    connector_state_secret: SecretStr = Field(
+        default=SecretStr("local-dev-only-connector-state-secret-32b")
+    )
+    # Where consent flows return to (the web app's callback route).
+    web_base_url: str = "http://localhost:3000"
+    # Platform apps that customers consent to. Customers can instead bring their own credentials.
+    github_app_slug: str = ""
+    github_app_id: str = ""
+    github_app_private_key: SecretStr | None = None
+    entra_app_client_id: str = ""
+    entra_app_client_secret: SecretStr | None = None
+    # Fixture connectors answer from canned data with no network (local, test and evals only).
+    connectors_allow_fixtures: bool = False
+
+    # MCP gateway (apps/mcp): the API mints run-scoped EdDSA tokens the gateway verifies.
+    mcp_gateway_url: str = "http://localhost:8090/mcp"
+    # PEM Ed25519 private key (API) and public key (gateway). Local/test derive a dev pair.
+    mcp_token_private_key: SecretStr | None = None
+    mcp_token_public_key: str = ""
+    mcp_token_ttl_seconds: int = Field(default=4 * 3600, ge=60, le=24 * 3600)
+    mcp_cache_ttl_seconds: int = 900
+    mcp_rate_per_minute: int = 60
+    mcp_max_result_bytes: int = 64 * 1024
+    mcp_tool_timeout_seconds: float = 20.0
+
+    # Slack review cards (one multi-tenant Slack app; bot tokens live in the vault).
+    slack_signing_secret: SecretStr | None = None
+    slack_api_base_url: str = "https://slack.com/api"
+
     # Upload limits.
     max_upload_bytes: int = 100 * 1024 * 1024
     max_questionnaire_bytes: int = 20 * 1024 * 1024
@@ -121,6 +156,12 @@ class Settings(BaseSettings):
             raise ValueError("RAAS_EMBEDDING_BACKEND=hash is only allowed in local or test")
         if shared and self.llm_backend == "offline":
             raise ValueError("RAAS_LLM_BACKEND=offline is only allowed in local or test")
+        if shared and self.vault_backend == "local":
+            raise ValueError("RAAS_VAULT_BACKEND=local is only allowed in local or test")
+        if shared and self.connectors_allow_fixtures:
+            raise ValueError("Fixture connectors are only allowed in local or test")
+        if shared and "local-dev-only" in self.connector_state_secret.get_secret_value():
+            raise ValueError("Set RAAS_CONNECTOR_STATE_SECRET in shared environments")
         if shared and self.malware_scanner == "none":
             raise ValueError("Malware scanning cannot be disabled in shared environments")
         return self

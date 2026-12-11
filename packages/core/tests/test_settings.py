@@ -41,6 +41,9 @@ def test_shared_environments_refuse_offline_embeddings_and_disabled_scanning() -
             environment=Environment.PROD,
             auth_dev_mode=False,
             llm_backend="litellm",
+            vault_backend="azure_keyvault",
+            connectors_allow_fixtures=False,
+            connector_state_secret="x" * 40,
             malware_scanner="none",
         )
     local = Settings(

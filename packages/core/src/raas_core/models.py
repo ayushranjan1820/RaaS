@@ -671,6 +671,70 @@ class LibraryAnswer(Base):
     )
 
 
+CONNECTOR_STATUSES = ("pending", "active", "error", "disabled")
+TOOL_CALL_STATUSES = ("ok", "error", "denied", "rate_limited")
+
+
+class Connector(Base):
+    """A tenant's connection to a live system. The credential is sealed (raas_core.vault)."""
+
+    __tablename__ = "connectors"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "type", name="uq_connectors_tenant_type"),
+        CheckConstraint("type IN ('github', 'entra', 'azure', 'slack')", name="type_valid"),
+        CheckConstraint(f"status IN {_in(CONNECTOR_STATUSES)}", name="status_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    type: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    auth: Mapped[str] = mapped_column(String(32), nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    # {v, kek, dek, nonce, ct}; bound to (tenant, type, id, credential_version).
+    credential: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    credential_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class ToolCall(Base):
+    """Audit of one MCP tool call (append-only; arguments redacted, results digested)."""
+
+    __tablename__ = "tool_calls"
+    __table_args__ = (
+        CheckConstraint(f"status IN {_in(TOOL_CALL_STATUSES)}", name="status_valid"),
+        Index("ix_tool_calls_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    question_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    connector_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    tool: Mapped[str] = mapped_column(String(100), nullable=False)
+    args: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    cached: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    result_digest: Mapped[str | None] = mapped_column(String(64))
+    evidence_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = _created_at()
+
+
 # Tables protected by RLS and the column holding the tenant id.
 RLS_TABLES: dict[str, str] = {
     "tenants": "id",
@@ -692,4 +756,6 @@ RLS_TABLES: dict[str, str] = {
     "run_events": "tenant_id",
     "exports": "tenant_id",
     "library_answers": "tenant_id",
+    "connectors": "tenant_id",
+    "tool_calls": "tenant_id",
 }

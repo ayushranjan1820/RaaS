@@ -17,6 +17,8 @@ dependencies = [
     "anthropic>=2.20",
     "openai>=3.66",
     "pyyaml>=6.0.4",
+    "cryptography>=44",
+    "azure-keyvault-keys>=4.10",
 ]
 
 [build-system]

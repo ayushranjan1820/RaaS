@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from raas_api import problems
 from raas_api.routers import (
     answers,
+    connectors,
     documents,
     exports,
     health,
@@ -73,6 +74,7 @@ def create_app() -> FastAPI:
     app.include_router(review.router)
     app.include_router(exports.router)
     app.include_router(library.router)
+    app.include_router(connectors.router)
     return app
 
 
