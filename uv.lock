@@ -10,6 +10,7 @@ resolution-markers = [
 members = [
     "raas-api",
     "raas-core",
+    "raas-evals",
     "raas-worker",
     "raas-workspace",
 ]
@@ -1520,6 +1521,21 @@ requires-dist = [
     { name = "qdrant-client", specifier = ">=1.15" },
     { name = "rapidfuzz", specifier = ">=3.10" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+]
+
+[[package]]
+name = "raas-evals"
+version = "0.1.0"
+source = { editable = "evals" }
+dependencies = [
+    { name = "raas-core" },
+    { name = "raas-worker" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "raas-core", editable = "packages/core" },
+    { name = "raas-worker", editable = "apps/worker" },
 ]
 
 [[package]]

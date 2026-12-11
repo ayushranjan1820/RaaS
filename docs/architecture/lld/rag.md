@@ -109,16 +109,45 @@ Code: `raas_core.retrieval.service`. Every caller passes an **`AccessScope`** bu
   - supported-citation precision (target ≥ 0.90)
 
 ## Evals
-**Golden set:** a synthetic "Acme Cloud" tenant with about 200 questions, each with gold chunk IDs. Building it takes 3–5 SME-days.
+Code and data: `evals/` (workspace package `raas-evals`). How to run it: `evals/README.md`.
+
+**Corpus.** A synthetic "Acme Cloud" tenant of 14 Markdown documents (`evals/corpus/acme-cloud/`). It covers:
+- every classification level and access group;
+- an expired source;
+- a SOC 2 report with control rows and one noted exception.
+
+`manifest.toml` holds each document's metadata and a fixed `as_of` date, so expiry does not drift with the calendar.
+
+**Golden set.** `evals/golden/retrieval.jsonl` holds 155 questions phrased the way questionnaires ask them (CAIQ, SIG and HECVAT style), across 13 topics:
+- 145 graded questions;
+- 10 access probes. A probe runs as a questionnaire (`external:<level>`) or as a group member (`member:<groups>`) and lists documents that must never appear.
+
+Gold labels are **evidence, not chunk ids**. A passage supports a question when it comes from the gold document and contains the gold evidence string (normalised). Gold items are alternatives: any one supports an answer. Labels therefore survive chunker changes. `python -m raas_evals lint` (and a unit test) proves every evidence string exists in its document.
+
+**What runs.** The real path, end to end:
+1. The worker's ingest pipeline: parse, chunk, embed, index.
+2. Postgres, under RLS, and Qdrant, in an isolated `acme-eval` tenant and `eval_`-prefixed collections.
+3. `RetrievalService` with the access scope, the Postgres re-check and the reranker.
+
+Only loading and scoring live in `evals/`.
 
 **Metrics:**
-- recall@8 and MRR
-- supported-citation precision
-- groundedness
-- abstention correctness
-- library-reuse precision
-- ECE
+- recall@1/3/5/8: share of questions with a supporting passage in the top k;
+- MRR@8;
+- quote-found: share of supported hits whose evidence the deterministic citation verifier locates in the stored passage;
+- access leaks: forbidden documents returned to a probe. Must be 0.
 
-**When they run:**
-- A smoke subset on every PR, using cached embeddings.
-- The full suite nightly.
+Reports are written as JSON and Markdown, with per-topic scores and the list of misses.
+
+**Profiles and gates** (`evals/thresholds.toml`):
+- `hash`: the keyless, deterministic profile (hash embedder, BM25, no reranker). It runs in every PR inside pytest, and CI attaches its report.
+  - Baseline (2026-12): recall@8 0.939, MRR@8 0.84, quote-found 1.0, 0 leaks.
+  - The thresholds sit a few points below, as a regression guard, not a quality bar.
+- `litellm`: production embeddings plus the TEI reranker. It runs nightly. Embeddings are cached between runs (`CachingEmbedder`, gzip JSONL keyed by model and text) and replayed offline when nothing changed.
+  - Gate: recall@8 ≥ 0.85, the Phase 1 exit criterion.
+  - Re-baseline after the first run.
+
+**Limits:**
+- The corpus is small (about 90 passages), so absolute scores are optimistic compared with a real tenant's library. Use the numbers to compare changes, not as a promise to customers.
+- The roadmap called for about 200 questions; the set holds 155 and should grow with real (anonymised) questionnaires.
+- The answer-quality metrics arrive with the drafting graph in Phase 2: supported-citation precision, groundedness, abstention correctness, library-reuse precision and ECE.

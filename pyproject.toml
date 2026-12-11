@@ -22,12 +22,13 @@ package = false
 required-version = ">=0.13.14"
 
 [tool.uv.workspace]
-members = ["packages/core", "apps/api", "apps/worker"]
+members = ["packages/core", "apps/api", "apps/worker", "evals"]
 
 [tool.uv.sources]
 raas-core = { workspace = true }
 raas-api = { workspace = true }
 raas-worker = { workspace = true }
+raas-evals = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -39,7 +40,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PT", "TID"
 ignore = ["S101"]  # asserts are fine in tests
 
 [tool.ruff.lint.isort]
-known-first-party = ["raas_core", "raas_api", "raas_worker", "conftest"]
+known-first-party = ["raas_core", "raas_api", "raas_worker", "raas_evals", "conftest"]
 
 # Security choke points (ADR-0007/0008): only raas_core.db creates engines; provider SDKs and the
 # Qdrant client are only used inside raas_core (llm/retrieval modules arrive in Phase 1).
@@ -73,19 +74,31 @@ exclude = ["migrations/", "tests/"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["packages/core/tests", "apps/api/tests", "apps/worker/tests", "scripts/tests"]
+testpaths = ["packages/core/tests", "apps/api/tests", "apps/worker/tests", "evals/tests", "scripts/tests"]
 markers = ["integration: requires a running Postgres (RAAS_TEST_DATABASE_URL)"]
 # In-process Qdrant (tests) ignores payload indexes; the real server honours them.
 filterwarnings = ["ignore:Payload indexes have no effect in the local Qdrant:UserWarning"]
 
 [tool.importlinter]
-root_packages = ["raas_core", "raas_api", "raas_worker"]
+root_packages = ["raas_core", "raas_api", "raas_worker", "raas_evals"]
 
 [[tool.importlinter.contracts]]
 name = "raas_core is a leaf: it never imports the services built on it"
 type = "forbidden"
 source_modules = ["raas_core"]
 forbidden_modules = ["raas_api", "raas_worker"]
+
+[[tool.importlinter.contracts]]
+name = "Shipped services never import the evaluation harness"
+type = "forbidden"
+source_modules = ["raas_core", "raas_api", "raas_worker"]
+forbidden_modules = ["raas_evals"]
+
+[[tool.importlinter.contracts]]
+name = "Evals exercise core and the worker pipeline, not the HTTP API"
+type = "forbidden"
+source_modules = ["raas_evals"]
+forbidden_modules = ["raas_api"]
 
 [[tool.importlinter.contracts]]
 name = "The API and the workers are independent of each other"

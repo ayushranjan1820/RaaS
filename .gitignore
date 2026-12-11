@@ -47,3 +47,7 @@ playwright/.cache/
 # Local data
 .data/
 *.log
+
+# Evaluation outputs (reports and recorded embedding caches are CI artifacts)
+evals/reports/
+evals/.cache/

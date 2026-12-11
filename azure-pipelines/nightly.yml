@@ -1,5 +1,6 @@
-# Nightly on main: full test suite, dependency audits and a repository scan. The retrieval and
-# answer-quality eval suite joins in Phase 1 (evals/), and the Qdrant rebuild drill in Phase 1–2.
+# Nightly on main: full test suite, dependency audits, a repository scan and the retrieval eval
+# with production embeddings and the reranker. Answer-quality evals join in Phase 2, and the
+# Qdrant rebuild drill in Phase 1–2.
 trigger: none
 pr: none
 
@@ -23,6 +24,14 @@ resources:
       ports: ['5432:5432']
       env:
         POSTGRES_PASSWORD: postgres
+    - container: qdrant
+      image: qdrant/qdrant:v1.20.3
+      ports: ['6333:6333']
+    - container: reranker
+      image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1
+      ports: ['8081:80']
+      env:
+        MODEL_ID: BAAI/bge-reranker-v2-m3
 
 jobs:
   - job: tests
@@ -64,3 +73,56 @@ jobs:
             fs --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
             --scanners vuln,secret,misconfig /src
         displayName: trivy fs
+
+  # Retrieval quality with the production embedding model (via LiteLLM) and the TEI reranker,
+  # checked against the "litellm" profile in evals/thresholds.toml (the Phase 1 exit criterion).
+  # Needs the variable group `raas-evals`: RAAS_LITELLM_BASE_URL (reachable from this agent, e.g.
+  # a self-hosted agent in the cluster VNet) and the secret RAAS_LITELLM_API_KEY. The job is
+  # only compiled in when RUN_RETRIEVAL_EVAL is 'true' in variables.yml, so the nightly does not
+  # depend on the group before LiteLLM is reachable. Embeddings are cached between runs, keyed on
+  # the corpus and golden set, so an unchanged corpus costs only the query embeddings.
+  - ${{ if eq(variables.RUN_RETRIEVAL_EVAL, 'true') }}:
+    - job: retrieval_eval
+      displayName: Retrieval eval (production embeddings + reranker)
+      variables:
+        - group: raas-evals
+        - name: RAAS_TEST_DATABASE_URL
+          value: postgresql://postgres:postgres@localhost:5432/postgres
+        - name: RAAS_REQUIRE_INTEGRATION
+          value: '1'
+      timeoutInMinutes: 60
+      services:
+        postgres: postgres
+        qdrant: qdrant
+        reranker: reranker
+      steps:
+        - template: templates/setup-python.yml
+        - task: Cache@2
+          displayName: Embedding cache
+          inputs:
+            key: 'raas-evals | text-embedding-3-large | evals/corpus/**/*.md | evals/golden/*.jsonl'
+            restoreKeys: 'raas-evals | text-embedding-3-large'
+            path: evals/.cache
+        # Provisions the raas_test database (bootstrap + migrations) and runs the keyless smoke.
+        - bash: uv run pytest evals -W error::DeprecationWarning
+          displayName: Provision database + keyless eval smoke
+        - bash: |
+            set -euo pipefail
+            for i in $(seq 1 60); do curl -fsS http://localhost:8081/health && break; sleep 10; done
+            uv run python -m raas_evals retrieval --embedder litellm --reranker tei \
+              --cache evals/.cache/text-embedding-3-large.jsonl.gz \
+              --check --out $(Build.ArtifactStagingDirectory)/evals
+          displayName: Retrieval eval (litellm profile)
+          env:
+            RAAS_ENVIRONMENT: test
+            RAAS_DATABASE_URL: postgresql+psycopg://raas_app:app-test-pw@localhost:5432/raas_test
+            RAAS_QDRANT_URL: http://localhost:6333
+            RAAS_RERANKER_URL: http://localhost:8081
+            RAAS_LITELLM_BASE_URL: $(RAAS_LITELLM_BASE_URL)
+            RAAS_LITELLM_API_KEY: $(RAAS_LITELLM_API_KEY)
+        - bash: echo "##vso[task.uploadsummary]$(Build.ArtifactStagingDirectory)/evals/retrieval-litellm.md"
+          condition: succeededOrFailed()
+          displayName: Attach report to the run summary
+        - publish: $(Build.ArtifactStagingDirectory)/evals
+          artifact: retrieval-eval-nightly
+          condition: succeededOrFailed()

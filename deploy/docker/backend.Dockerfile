@@ -21,15 +21,17 @@ COPY pyproject.toml uv.lock .python-version ./
 COPY packages/core/pyproject.toml packages/core/pyproject.toml
 COPY apps/api/pyproject.toml apps/api/pyproject.toml
 COPY apps/worker/pyproject.toml apps/worker/pyproject.toml
+# The eval harness is a workspace member but never ships: only its manifest, so the lock resolves.
+COPY evals/pyproject.toml evals/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-workspace --all-packages
+    uv sync --frozen --no-dev --no-install-workspace --all-packages --no-install-package raas-evals
 
 # Then the workspace sources, installed non-editable into the venv.
 COPY packages/core packages/core
 COPY apps/api apps/api
 COPY apps/worker apps/worker
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable --all-packages
+    uv sync --frozen --no-dev --no-editable --all-packages --no-install-package raas-evals
 
 FROM ${PYTHON_IMAGE} AS runtime
 RUN groupadd --system --gid 10001 raas \

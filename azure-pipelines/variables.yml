@@ -9,6 +9,9 @@ variables:
   KUBERNETES_VERSION: 1.33.0
   TRIVY_VERSION: 0.77.0
   SYFT_VERSION: v1.57.2
+  # Nightly retrieval eval with production embeddings: set to 'true' once the `raas-evals`
+  # variable group exists and LiteLLM is reachable from the agent (see nightly.yml).
+  RUN_RETRIEVAL_EVAL: 'false'
   # Service connection names (create them in Project settings → Service connections).
   acrServiceConnection: raas-acr          # Docker registry → the ACR
   armServiceConnection: raas-azure        # Azure Resource Manager, workload identity federation

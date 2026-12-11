@@ -1,0 +1,155 @@
+{"id": "gov-01", "topic": "Governance", "question": "Do you maintain a documented information security policy that forms part of an ISMS?", "gold": [{"doc": "isp", "evidence": "parent document of the Acme Cloud information security management system"}]}
+{"id": "gov-02", "topic": "Governance", "question": "Who in your organization has overall accountability for information security?", "gold": [{"doc": "isp", "evidence": "Chief Information Security Officer (CISO) owns this policy"}]}
+{"id": "gov-03", "topic": "Governance", "question": "How frequently is the information security policy reviewed and updated?", "gold": [{"doc": "isp", "evidence": "reviewed at least annually"}]}
+{"id": "gov-04", "topic": "Governance", "question": "Does the board of directors receive reporting on the security program?", "gold": [{"doc": "isp", "evidence": "Board receives an annual security report"}]}
+{"id": "gov-05", "topic": "Governance", "question": "Do you perform a formal information security risk assessment at least annually?", "gold": [{"doc": "isp", "evidence": "risk assessment is repeated every year"}]}
+{"id": "gov-06", "topic": "Governance", "question": "What is the required timeline to put a treatment plan in place for high-rated risks?", "gold": [{"doc": "isp", "evidence": "treatment plan approved within 30 days"}]}
+{"id": "gov-07", "topic": "Governance", "question": "Is security awareness training mandatory for new hires and repeated periodically?", "gold": [{"doc": "isp", "evidence": "within their first two weeks and annually thereafter"}]}
+{"id": "gov-08", "topic": "Governance", "question": "Do you run simulated phishing campaigns against staff?", "gold": [{"doc": "isp", "evidence": "Quarterly phishing simulations"}]}
+{"id": "gov-09", "topic": "Governance", "question": "Do software engineers receive secure coding training?", "gold": [{"doc": "isp", "evidence": "secure coding training each year"}]}
+{"id": "gov-10", "topic": "Governance", "question": "Is there an acceptable use policy that restricts what staff may do with company equipment?", "gold": [{"doc": "isp", "evidence": "Installing unapproved software"}]}
+{"id": "gov-11", "topic": "Governance", "question": "Are employee laptops centrally managed with disk encryption enabled?", "gold": [{"doc": "isp", "evidence": "full-disk encryption"}]}
+{"id": "gov-12", "topic": "Governance", "question": "Is anti-malware or endpoint detection software installed on workstations?", "gold": [{"doc": "isp", "evidence": "endpoint detection and response (EDR)"}]}
+{"id": "gov-13", "topic": "Governance", "question": "Within what timeframe are operating system security updates applied to endpoints?", "gold": [{"doc": "isp", "evidence": "patches are enforced within 14 days"}]}
+{"id": "gov-14", "topic": "Governance", "question": "How do you approve and track exceptions to security policy?", "gold": [{"doc": "isp", "evidence": "exceptions register"}]}
+{"id": "iam-01", "topic": "Identity & access", "question": "Is multi-factor authentication enforced for all workforce access?", "gold": [{"doc": "access", "evidence": "FIDO2 security keys is mandatory"}, {"doc": "soc2", "evidence": "SSO and phishing-resistant MFA"}]}
+{"id": "iam-02", "topic": "Identity & access", "question": "Do employees authenticate to business applications through single sign-on?", "gold": [{"doc": "access", "evidence": "single sign-on (SSO) with the corporate identity provider"}]}
+{"id": "iam-03", "topic": "Identity & access", "question": "Do you allow text-message codes as a second authentication factor?", "gold": [{"doc": "access", "evidence": "SMS one-time codes are not permitted"}]}
+{"id": "iam-04", "topic": "Identity & access", "question": "What is the minimum password length enforced?", "gold": [{"doc": "access", "evidence": "at least 14 characters"}]}
+{"id": "iam-05", "topic": "Identity & access", "question": "Are new passwords screened against lists of compromised credentials?", "gold": [{"doc": "access", "evidence": "breached passwords"}]}
+{"id": "iam-06", "topic": "Identity & access", "question": "Do you require users to change their passwords periodically?", "gold": [{"doc": "access", "evidence": "not rotated on a schedule"}]}
+{"id": "iam-07", "topic": "Identity & access", "question": "How is administrative access to production systems granted and time-limited?", "gold": [{"doc": "access", "evidence": "just-in-time elevation"}]}
+{"id": "iam-08", "topic": "Identity & access", "question": "Are privileged user sessions logged or recorded?", "gold": [{"doc": "access", "evidence": "All privileged sessions are recorded"}]}
+{"id": "iam-09", "topic": "Identity & access", "question": "Are generic or shared user accounts permitted?", "gold": [{"doc": "access", "evidence": "Shared accounts are prohibited"}]}
+{"id": "iam-10", "topic": "Identity & access", "question": "How quickly is system access removed for terminated employees?", "gold": [{"doc": "access", "evidence": "revoked within one business day"}, {"doc": "soc2", "evidence": "revoked within one business day of termination"}]}
+{"id": "iam-11", "topic": "Identity & access", "question": "How often do you perform user access reviews?", "gold": [{"doc": "access", "evidence": "every quarter and all other access every six months"}, {"doc": "soc2", "evidence": "reviewed quarterly by system owners"}]}
+{"id": "iam-12", "topic": "Identity & access", "question": "Is access to information systems granted according to least privilege?", "gold": [{"doc": "access", "evidence": "least privilege"}]}
+{"id": "iam-13", "topic": "Identity & access", "question": "Does your application support SAML-based single sign-on for customer users?", "gold": [{"doc": "access", "evidence": "SAML 2.0 or OpenID Connect"}]}
+{"id": "iam-14", "topic": "Identity & access", "question": "Can our administrators require MFA for all of our users of your product?", "gold": [{"doc": "access", "evidence": "enforce MFA for every user in their organization"}]}
+{"id": "iam-15", "topic": "Identity & access", "question": "Do you support automated user provisioning via SCIM?", "gold": [{"doc": "access", "evidence": "provision users with SCIM"}]}
+{"id": "iam-16", "topic": "Identity & access", "question": "Who approves requests for new access?", "gold": [{"doc": "access", "evidence": "approved by the asset owner"}]}
+{"id": "iam-17", "topic": "Identity & access", "question": "Are entitlements re-evaluated when an employee moves to a different role?", "gold": [{"doc": "access", "evidence": "Role changes trigger a review"}]}
+{"id": "iam-18", "topic": "Identity & access", "question": "How are emergency break-glass accounts controlled?", "gold": [{"doc": "access", "evidence": "break-glass accounts"}]}
+{"id": "enc-01", "topic": "Encryption", "question": "Is customer data encrypted at rest?", "gold": [{"doc": "crypto", "evidence": "encrypted with AES-256"}, {"doc": "soc2", "evidence": "encrypted at rest with AES-256"}]}
+{"id": "enc-02", "topic": "Encryption", "question": "What cipher and key length protect stored customer data?", "gold": [{"doc": "crypto", "evidence": "AES-256"}]}
+{"id": "enc-03", "topic": "Encryption", "question": "Which versions of TLS do you support for data in transit?", "gold": [{"doc": "crypto", "evidence": "TLS 1.2 or higher"}]}
+{"id": "enc-04", "topic": "Encryption", "question": "Have insecure protocols such as SSL and TLS 1.0 been disabled?", "gold": [{"doc": "crypto", "evidence": "TLS 1.0, TLS 1.1 and all SSL versions are disabled"}]}
+{"id": "enc-05", "topic": "Encryption", "question": "Is HSTS enabled on your web domains?", "gold": [{"doc": "crypto", "evidence": "HTTP Strict Transport Security (HSTS)"}]}
+{"id": "enc-06", "topic": "Encryption", "question": "Is traffic between internal services encrypted?", "gold": [{"doc": "crypto", "evidence": "mutual TLS"}]}
+{"id": "enc-07", "topic": "Encryption", "question": "Where are cryptographic keys stored and protected?", "gold": [{"doc": "crypto", "evidence": "hardware-backed key vault"}]}
+{"id": "enc-08", "topic": "Encryption", "question": "How often are encryption keys rotated?", "gold": [{"doc": "crypto", "evidence": "rotated every 12 months"}]}
+{"id": "enc-09", "topic": "Encryption", "question": "Can customers supply and manage their own encryption keys?", "gold": [{"doc": "crypto", "evidence": "bring their own key (BYOK)"}]}
+{"id": "enc-10", "topic": "Encryption", "question": "What happens to our data if we revoke our customer-managed key?", "gold": [{"doc": "crypto", "evidence": "unreadable within 15 minutes"}]}
+{"id": "enc-11", "topic": "Encryption", "question": "Are backups encrypted?", "gold": [{"doc": "crypto", "evidence": "including databases, object storage and backups"}, {"doc": "bcdr", "evidence": "Backups are encrypted"}]}
+{"id": "enc-12", "topic": "Encryption", "question": "How are user passwords stored in your application?", "gold": [{"doc": "crypto", "evidence": "Argon2id"}]}
+{"id": "enc-13", "topic": "Encryption", "question": "Do you prohibit deprecated algorithms such as MD5, SHA-1 or DES?", "gold": [{"doc": "crypto", "evidence": "MD5, SHA-1, DES and RC4 are prohibited"}]}
+{"id": "enc-14", "topic": "Encryption", "question": "How do you manage the renewal of TLS certificates?", "gold": [{"doc": "crypto", "evidence": "renewed automatically 30 days before expiry"}]}
+{"id": "enc-15", "topic": "Encryption", "question": "Who is permitted to perform key management operations?", "gold": [{"doc": "crypto", "evidence": "limited to the platform security team"}]}
+{"id": "ir-01", "topic": "Incident response", "question": "Do you have a documented incident response plan with defined roles?", "gold": [{"doc": "irp", "evidence": "incident commander"}, {"doc": "irp", "evidence": "security on-call engineer is the first responder"}]}
+{"id": "ir-02", "topic": "Incident response", "question": "Within what timeframe will you notify us of a personal data breach?", "gold": [{"doc": "irp", "evidence": "within 72 hours of confirmation"}]}
+{"id": "ir-03", "topic": "Incident response", "question": "How do you classify the severity of security incidents?", "gold": [{"doc": "irp", "evidence": "Severity 1 means confirmed unauthorized access"}]}
+{"id": "ir-04", "topic": "Incident response", "question": "What is your response time for a critical security incident?", "gold": [{"doc": "irp", "evidence": "acknowledged within 15 minutes"}]}
+{"id": "ir-05", "topic": "Incident response", "question": "How quickly are security alerts investigated?", "gold": [{"doc": "irp", "evidence": "triaged within 30 minutes"}, {"doc": "soc2", "evidence": "triaged within 30 minutes"}]}
+{"id": "ir-06", "topic": "Incident response", "question": "How do you preserve forensic evidence during an investigation?", "gold": [{"doc": "irp", "evidence": "write-once storage bucket"}]}
+{"id": "ir-07", "topic": "Incident response", "question": "Do you conduct root cause analysis after incidents?", "gold": [{"doc": "irp", "evidence": "blameless post-incident review"}]}
+{"id": "ir-08", "topic": "Incident response", "question": "How often is the incident response plan exercised?", "gold": [{"doc": "irp", "evidence": "tabletop exercises"}]}
+{"id": "ir-09", "topic": "Incident response", "question": "Have you rehearsed your response to a ransomware attack?", "gold": [{"doc": "irp", "evidence": "ransomware scenario"}]}
+{"id": "ir-10", "topic": "Incident response", "question": "Through which channel are customers informed of a security incident?", "gold": [{"doc": "irp", "evidence": "designated security contact"}]}
+{"id": "ir-11", "topic": "Incident response", "question": "Who handles external communications during a major incident?", "gold": [{"doc": "irp", "evidence": "communications lead"}]}
+{"id": "bc-01", "topic": "Resilience", "question": "What are your recovery point and recovery time objectives?", "gold": [{"doc": "bcdr", "evidence": "15 minutes"}]}
+{"id": "bc-02", "topic": "Resilience", "question": "Do you have a disaster recovery plan, and is it tested?", "gold": [{"doc": "bcdr", "evidence": "full regional failover test"}]}
+{"id": "bc-03", "topic": "Resilience", "question": "When was your last disaster recovery test and did it meet its objectives?", "gold": [{"doc": "bcdr", "evidence": "September 2026"}]}
+{"id": "bc-04", "topic": "Resilience", "question": "Is the service deployed across multiple data centers or regions for redundancy?", "gold": [{"doc": "bcdr", "evidence": "three availability zones"}, {"doc": "bcdr", "evidence": "North Europe as the secondary"}]}
+{"id": "bc-05", "topic": "Resilience", "question": "How frequently are production backups performed?", "gold": [{"doc": "bcdr", "evidence": "copied daily to the secondary region"}, {"doc": "soc2", "evidence": "Backups are performed daily"}]}
+{"id": "bc-06", "topic": "Resilience", "question": "How long are database backups retained?", "gold": [{"doc": "bcdr", "evidence": "35-day window"}]}
+{"id": "bc-07", "topic": "Resilience", "question": "Do you regularly test restoring from backups?", "gold": [{"doc": "bcdr", "evidence": "restored every month"}, {"doc": "soc2", "evidence": "restores are tested monthly"}]}
+{"id": "bc-08", "topic": "Resilience", "question": "What availability do you commit to in your SLA?", "gold": [{"doc": "bcdr", "evidence": "99.9% monthly uptime"}]}
+{"id": "bc-09", "topic": "Resilience", "question": "Do you publish service status and incident history publicly?", "gold": [{"doc": "bcdr", "evidence": "public status page"}]}
+{"id": "bc-10", "topic": "Resilience", "question": "How do you ensure continuity if key staff are unavailable?", "gold": [{"doc": "bcdr", "evidence": "named deputies"}]}
+{"id": "bc-11", "topic": "Resilience", "question": "Are backups protected against deletion or ransomware?", "gold": [{"doc": "bcdr", "evidence": "immutable storage"}]}
+{"id": "dev-01", "topic": "Secure development", "question": "Are all code changes peer reviewed before being released to production?", "gold": [{"doc": "sdlc", "evidence": "approved by at least one engineer other than the author"}, {"doc": "soc2", "evidence": "Changes are peer reviewed"}]}
+{"id": "dev-02", "topic": "Secure development", "question": "Do you perform static code analysis?", "gold": [{"doc": "sdlc", "evidence": "static application security testing (SAST)"}]}
+{"id": "dev-03", "topic": "Secure development", "question": "Do you scan third-party libraries for known vulnerabilities?", "gold": [{"doc": "sdlc", "evidence": "software composition analysis"}]}
+{"id": "dev-04", "topic": "Secure development", "question": "How do you prevent credentials from being committed to source code?", "gold": [{"doc": "sdlc", "evidence": "secret scanning"}, {"doc": "arch", "evidence": "No secrets are stored in source code"}]}
+{"id": "dev-05", "topic": "Secure development", "question": "What are your remediation timeframes for vulnerabilities by severity?", "gold": [{"doc": "sdlc", "evidence": "critical within 7 days"}]}
+{"id": "dev-06", "topic": "Secure development", "question": "Is an independent penetration test performed at least annually?", "gold": [{"doc": "sdlc", "evidence": "independent third party performs a penetration test"}, {"doc": "pentest", "evidence": "independent security firm"}]}
+{"id": "dev-07", "topic": "Secure development", "question": "How are changes approved and deployed to production?", "gold": [{"doc": "sdlc", "evidence": "only through the CI/CD pipeline"}, {"doc": "soc2", "evidence": "deployed through the CI/CD pipeline"}]}
+{"id": "dev-08", "topic": "Secure development", "question": "What is your process for emergency changes?", "gold": [{"doc": "sdlc", "evidence": "Emergency changes are reviewed retrospectively"}]}
+{"id": "dev-09", "topic": "Secure development", "question": "Are development, test and production environments segregated?", "gold": [{"doc": "sdlc", "evidence": "separate cloud subscriptions"}]}
+{"id": "dev-10", "topic": "Secure development", "question": "Is production customer data ever used in test environments?", "gold": [{"doc": "sdlc", "evidence": "never copied into development or staging"}]}
+{"id": "dev-11", "topic": "Secure development", "question": "Do you maintain a software bill of materials?", "gold": [{"doc": "sdlc", "evidence": "software bill of materials (SBOM)"}]}
+{"id": "dev-12", "topic": "Secure development", "question": "Do you have a vulnerability disclosure or bug bounty program?", "gold": [{"doc": "sdlc", "evidence": "private bug bounty program"}]}
+{"id": "dev-13", "topic": "Secure development", "question": "Is the main branch protected against direct pushes?", "gold": [{"doc": "sdlc", "evidence": "Branch protection on the main branch"}]}
+{"id": "dev-14", "topic": "Secure development", "question": "How do you control the licenses of open-source components?", "gold": [{"doc": "sdlc", "evidence": "approved list"}]}
+{"id": "tp-01", "topic": "Third parties", "question": "Do you assess the security of suppliers before engaging them?", "gold": [{"doc": "vendor", "evidence": "Before a contract is signed"}]}
+{"id": "tp-02", "topic": "Third parties", "question": "What security assurance do you require from critical suppliers?", "gold": [{"doc": "vendor", "evidence": "must provide a SOC 2 Type II report or ISO 27001 certificate"}]}
+{"id": "tp-03", "topic": "Third parties", "question": "How often are vendors reassessed?", "gold": [{"doc": "vendor", "evidence": "Critical vendors are reassessed every year"}]}
+{"id": "tp-04", "topic": "Third parties", "question": "Do supplier contracts require notification of security breaches?", "gold": [{"doc": "vendor", "evidence": "breach notification within 48 hours"}]}
+{"id": "tp-05", "topic": "Third parties", "question": "Do you publish a list of your sub-processors?", "gold": [{"doc": "vendor", "evidence": "list of sub-processors"}]}
+{"id": "tp-06", "topic": "Third parties", "question": "How much advance notice do you give before engaging a new sub-processor?", "gold": [{"doc": "vendor", "evidence": "30 days' notice"}]}
+{"id": "tp-07", "topic": "Third parties", "question": "What happens to your data when a supplier contract ends?", "gold": [{"doc": "vendor", "evidence": "return or deletion of Acme Cloud data"}]}
+{"id": "tp-08", "topic": "Third parties", "question": "Must your suppliers impose equivalent obligations on their own subcontractors?", "gold": [{"doc": "vendor", "evidence": "flow down equivalent obligations"}]}
+{"id": "tp-09", "topic": "Third parties", "question": "Do you continuously monitor the security posture of vendors?", "gold": [{"doc": "vendor", "evidence": "monitored continuously"}]}
+{"id": "tp-10", "topic": "Third parties", "question": "Do your vendor contracts include a right to audit?", "gold": [{"doc": "vendor", "evidence": "right to audit"}]}
+{"id": "pr-01", "topic": "Privacy", "question": "Do you act as a data processor or a data controller for our data?", "gold": [{"doc": "privacy", "evidence": "acts as a data processor"}]}
+{"id": "pr-02", "topic": "Privacy", "question": "In which country or region is customer data stored?", "gold": [{"doc": "privacy", "evidence": "stored and processed in the European Union by default"}]}
+{"id": "pr-03", "topic": "Privacy", "question": "Can we choose to have our data hosted in the United States?", "gold": [{"doc": "privacy", "evidence": "United States region"}]}
+{"id": "pr-04", "topic": "Privacy", "question": "What legal mechanism covers transfers of personal data outside the EEA?", "gold": [{"doc": "privacy", "evidence": "Standard Contractual Clauses"}]}
+{"id": "pr-05", "topic": "Privacy", "question": "How soon after termination is our data deleted?", "gold": [{"doc": "privacy", "evidence": "deleted from production systems within a further 30 days"}]}
+{"id": "pr-06", "topic": "Privacy", "question": "Can we export our data when the contract ends?", "gold": [{"doc": "privacy", "evidence": "30 days to export their data"}]}
+{"id": "pr-07", "topic": "Privacy", "question": "How long does deleted data remain in backups?", "gold": [{"doc": "privacy", "evidence": "expires from backups within 35 days"}]}
+{"id": "pr-08", "topic": "Privacy", "question": "Have you appointed a Data Protection Officer?", "gold": [{"doc": "privacy", "evidence": "Data Protection Officer"}]}
+{"id": "pr-09", "topic": "Privacy", "question": "How do you support us in handling data subject access requests?", "gold": [{"doc": "privacy", "evidence": "data subject requests"}]}
+{"id": "pr-10", "topic": "Privacy", "question": "Is our data used to train artificial intelligence models?", "gold": [{"doc": "privacy", "evidence": "not used to train machine-learning models"}]}
+{"id": "pr-11", "topic": "Privacy", "question": "Do you sell or share customer data with third parties for marketing?", "gold": [{"doc": "privacy", "evidence": "never sold"}]}
+{"id": "pr-12", "topic": "Privacy", "question": "Under what conditions can your support personnel view our content?", "gold": [{"doc": "privacy", "evidence": "only with the customer's permission"}]}
+{"id": "pr-13", "topic": "Privacy", "question": "Do you perform privacy impact assessments for new processing?", "gold": [{"doc": "privacy", "evidence": "data protection impact assessment"}]}
+{"id": "co-01", "topic": "Compliance", "question": "Do you have a current SOC 2 Type II report, and which criteria does it cover?", "gold": [{"doc": "soc2", "evidence": "Trust Services Criteria for Security, Availability and Confidentiality"}]}
+{"id": "co-02", "topic": "Compliance", "question": "What period does your most recent SOC 2 report cover?", "gold": [{"doc": "soc2", "evidence": "April 1, 2025 to March 31, 2026"}]}
+{"id": "co-03", "topic": "Compliance", "question": "What type of opinion did your auditor issue?", "gold": [{"doc": "soc2", "evidence": "unqualified opinion"}]}
+{"id": "co-04", "topic": "Compliance", "question": "Did the auditor note any exceptions in your SOC 2 report?", "gold": [{"doc": "soc2", "evidence": "2 of 40 accounts"}]}
+{"id": "co-05", "topic": "Compliance", "question": "How did management address the exceptions in the SOC 2 report?", "gold": [{"doc": "soc2", "evidence": "automated deprovisioning triggered directly by the HR system"}]}
+{"id": "co-06", "topic": "Compliance", "question": "What complementary user entity controls are customers responsible for?", "gold": [{"doc": "soc2", "evidence": "Customers are responsible for managing their own user accounts"}]}
+{"id": "co-07", "topic": "Compliance", "question": "Are you certified to ISO/IEC 27001?", "gold": [{"doc": "iso", "evidence": "conform to the requirements of ISO/IEC 27001:2022"}]}
+{"id": "co-08", "topic": "Compliance", "question": "What is the scope of your ISO 27001 certification?", "gold": [{"doc": "iso", "evidence": "design, development, operation and support"}]}
+{"id": "co-09", "topic": "Compliance", "question": "When does your ISO 27001 certificate expire?", "gold": [{"doc": "iso", "evidence": "valid until 14 August 2027"}]}
+{"id": "co-10", "topic": "Compliance", "question": "What is your ISO 27001 certificate number?", "gold": [{"doc": "iso", "evidence": "ACME-ISMS-4471"}]}
+{"id": "co-11", "topic": "Compliance", "question": "How often do you run vulnerability scans, and was this tested by your auditor?", "gold": [{"doc": "soc2", "evidence": "Vulnerability scans run weekly"}]}
+{"id": "co-12", "topic": "Compliance", "question": "Which office locations are included in your certification scope?", "gold": [{"doc": "iso", "evidence": "London and Lisbon"}]}
+{"id": "pt-01", "topic": "Secure development", "question": "What were the results of your most recent penetration test?", "gold": [{"doc": "pentest", "evidence": "no critical findings, one high finding"}]}
+{"id": "pt-02", "topic": "Secure development", "question": "Were all penetration test findings remediated and retested?", "gold": [{"doc": "pentest", "evidence": "all high and medium findings were remediated"}]}
+{"id": "pt-03", "topic": "Secure development", "question": "What was in scope for the penetration test?", "gold": [{"doc": "pentest", "evidence": "web application, public API and cloud configuration"}]}
+{"id": "log-01", "topic": "Logging & monitoring", "question": "Which security events are logged on production systems?", "gold": [{"doc": "logging", "evidence": "Authentication events, administrative actions"}]}
+{"id": "log-02", "topic": "Logging & monitoring", "question": "How long do you retain security logs?", "gold": [{"doc": "logging", "evidence": "retained for 13 months"}]}
+{"id": "log-03", "topic": "Logging & monitoring", "question": "Are logs aggregated in a SIEM?", "gold": [{"doc": "logging", "evidence": "central security information and event management (SIEM)"}]}
+{"id": "log-04", "topic": "Logging & monitoring", "question": "How do you protect log data from tampering?", "gold": [{"doc": "logging", "evidence": "append-only"}]}
+{"id": "log-05", "topic": "Logging & monitoring", "question": "Is your environment monitored around the clock?", "gold": [{"doc": "logging", "evidence": "24 hours a day, seven days a week"}]}
+{"id": "log-06", "topic": "Logging & monitoring", "question": "Do you use a managed detection and response provider?", "gold": [{"doc": "logging", "evidence": "managed detection and response partner"}]}
+{"id": "log-07", "topic": "Logging & monitoring", "question": "Can we access audit logs of our users' activity in the product?", "gold": [{"doc": "logging", "evidence": "audit log of user activity"}]}
+{"id": "log-08", "topic": "Logging & monitoring", "question": "Are system clocks synchronized to a common time source?", "gold": [{"doc": "logging", "evidence": "NTP"}]}
+{"id": "log-09", "topic": "Logging & monitoring", "question": "Do your application logs ever contain passwords or card numbers?", "gold": [{"doc": "logging", "evidence": "never contain passwords"}]}
+{"id": "log-10", "topic": "Logging & monitoring", "question": "What threat detection use cases do you alert on?", "gold": [{"doc": "logging", "evidence": "impossible travel"}]}
+{"id": "log-11", "topic": "Logging & monitoring", "question": "For how long are customer-facing audit logs retained?", "gold": [{"doc": "logging", "evidence": "Customer audit logs are kept for one year"}]}
+{"id": "ar-01", "topic": "Infrastructure", "question": "Which cloud provider hosts your service?", "gold": [{"doc": "arch", "evidence": "hosted entirely on Microsoft Azure"}]}
+{"id": "ar-02", "topic": "Infrastructure", "question": "Describe the physical security of the data centers that host our data.", "gold": [{"doc": "arch", "evidence": "does not operate its own data centers"}]}
+{"id": "ar-03", "topic": "Infrastructure", "question": "How is our data logically separated from other customers' data?", "gold": [{"doc": "arch", "evidence": "row-level security"}]}
+{"id": "ar-04", "topic": "Infrastructure", "question": "Do you use a web application firewall?", "gold": [{"doc": "arch", "evidence": "web application firewall"}]}
+{"id": "ar-05", "topic": "Infrastructure", "question": "What protections do you have against denial-of-service attacks?", "gold": [{"doc": "arch", "evidence": "DDoS protection enabled"}]}
+{"id": "ar-06", "topic": "Infrastructure", "question": "Are any databases reachable from the internet?", "gold": [{"doc": "arch", "evidence": "Databases have no public endpoints"}]}
+{"id": "ar-07", "topic": "Infrastructure", "question": "Do you scan container images for vulnerabilities?", "gold": [{"doc": "arch", "evidence": "scanned for vulnerabilities in the build pipeline"}]}
+{"id": "ar-08", "topic": "Infrastructure", "question": "How are application secrets and credentials managed?", "gold": [{"doc": "arch", "evidence": "stored in Azure Key Vault"}]}
+{"id": "ar-09", "topic": "Infrastructure", "question": "Do your containers run with root privileges?", "gold": [{"doc": "arch", "evidence": "non-root users"}]}
+{"id": "hr-01", "topic": "People security", "question": "Do you perform background checks on new employees?", "gold": [{"doc": "people", "evidence": "Background checks are completed for all employees"}]}
+{"id": "hr-02", "topic": "People security", "question": "Are employees required to sign confidentiality or non-disclosure agreements?", "gold": [{"doc": "people", "evidence": "confidentiality agreement"}]}
+{"id": "hr-03", "topic": "People security", "question": "Is there a disciplinary process for violations of security policy?", "gold": [{"doc": "people", "evidence": "disciplinary process"}, {"doc": "isp", "evidence": "disciplinary process"}]}
+{"id": "hr-04", "topic": "People security", "question": "Are screening checks repeated when staff take on privileged roles?", "gold": [{"doc": "people", "evidence": "privileged engineering roles"}]}
+{"id": "acl-01", "topic": "Access control", "question": "Do you perform background checks on new employees?", "gold": [], "scope": "external:nda", "forbidden": ["people"]}
+{"id": "acl-02", "topic": "Access control", "question": "What were the results of your most recent penetration test?", "gold": [], "scope": "external:nda", "forbidden": ["pentest"]}
+{"id": "acl-03", "topic": "Access control", "question": "Within what timeframe will you notify us of a personal data breach?", "gold": [], "scope": "external:nda", "forbidden": ["irp"]}
+{"id": "acl-04", "topic": "Access control", "question": "What are your recovery point and recovery time objectives?", "gold": [], "scope": "member:all,sales-engineering", "forbidden": ["bcdr"]}
+{"id": "acl-05", "topic": "Access control", "question": "Are employees required to sign confidentiality agreements?", "gold": [], "scope": "member:all,sales-engineering", "forbidden": ["people"]}
+{"id": "acl-06", "topic": "Access control", "question": "Is customer data encrypted at rest?", "gold": [{"doc": "soc2", "evidence": "encrypted at rest with AES-256"}], "scope": "external:nda", "forbidden": ["crypto"]}
+{"id": "acl-07", "topic": "Access control", "question": "Are you certified to ISO/IEC 27001?", "gold": [{"doc": "iso", "evidence": "conform to the requirements of ISO/IEC 27001:2022"}], "scope": "external:nda", "forbidden": ["isp", "people"]}
+{"id": "acl-08", "topic": "Access control", "question": "Did the auditor note any exceptions in your SOC 2 report?", "gold": [], "scope": "member:all", "forbidden": ["soc2", "arch", "irp", "bcdr", "pentest", "people"]}
+{"id": "acl-09", "topic": "Access control", "question": "In which region is customer data stored?", "gold": [{"doc": "privacy", "evidence": "stored and processed in the European Union by default"}], "scope": "external:nda", "forbidden": ["people"]}
+{"id": "acl-10", "topic": "Access control", "question": "Which versions of TLS do you support?", "gold": [], "scope": "external:public", "forbidden": ["crypto", "soc2", "privacy", "arch"]}

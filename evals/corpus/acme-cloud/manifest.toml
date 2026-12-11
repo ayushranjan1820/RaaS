@@ -1,0 +1,124 @@
+# The fictional "Acme Cloud" evaluation corpus. Every company, control and figure is invented.
+# Each document is ingested through the real worker pipeline (parse → chunk → embed → index).
+# `slug` is how golden questions refer to a document.
+
+[tenant]
+name = "Acme Cloud (evaluation)"
+slug = "acme-eval"
+disclosable_groups = ["all", "security", "sales-engineering"]
+# Evaluation date: expiry is judged against this, so results do not drift with the calendar.
+as_of = "2026-12-01"
+
+[[documents]]
+slug = "isp"
+file = "information-security-policy.md"
+title = "Information Security Policy"
+kind = "policy"
+classification = "internal"
+groups = ["all"]
+
+[[documents]]
+slug = "access"
+file = "access-control-policy.md"
+title = "Access Control Policy"
+kind = "policy"
+classification = "internal"
+groups = ["all"]
+
+[[documents]]
+slug = "crypto"
+file = "cryptography-standard.md"
+title = "Cryptography and Key Management Standard"
+kind = "policy"
+classification = "internal"
+groups = ["all"]
+
+[[documents]]
+slug = "irp"
+file = "incident-response-plan.md"
+title = "Incident Response Plan"
+kind = "procedure"
+classification = "internal"
+groups = ["security"]
+
+[[documents]]
+slug = "bcdr"
+file = "business-continuity-plan.md"
+title = "Business Continuity and Disaster Recovery Plan"
+kind = "procedure"
+classification = "internal"
+groups = ["security", "platform"]
+
+[[documents]]
+slug = "sdlc"
+file = "secure-development-standard.md"
+title = "Secure Development Lifecycle Standard"
+kind = "policy"
+classification = "internal"
+groups = ["all"]
+
+[[documents]]
+slug = "vendor"
+file = "third-party-risk-policy.md"
+title = "Third-Party Risk Management Policy"
+kind = "policy"
+classification = "internal"
+groups = ["all"]
+
+[[documents]]
+slug = "privacy"
+file = "privacy-policy.md"
+title = "Privacy and Data Protection Policy"
+kind = "policy"
+classification = "nda"
+groups = ["all"]
+
+[[documents]]
+slug = "soc2"
+file = "soc2-type2-report.md"
+title = "SOC 2 Type II Report"
+kind = "soc2_report"
+classification = "nda"
+groups = ["security", "sales-engineering"]
+
+[[documents]]
+slug = "people"
+file = "people-security-standard.md"
+title = "People Security Standard"
+kind = "policy"
+classification = "restricted"
+groups = ["people-ops", "legal"]
+
+[[documents]]
+slug = "iso"
+file = "iso27001-certificate.md"
+title = "ISO/IEC 27001 Certificate"
+kind = "certificate"
+classification = "public"
+groups = ["all"]
+valid_until = "2027-08-14"
+
+[[documents]]
+slug = "pentest"
+file = "penetration-test-summary-2025.md"
+title = "Penetration Test Executive Summary 2025"
+kind = "procedure"
+classification = "nda"
+groups = ["security"]
+valid_until = "2025-12-31"
+
+[[documents]]
+slug = "logging"
+file = "logging-monitoring-standard.md"
+title = "Logging and Monitoring Standard"
+kind = "policy"
+classification = "internal"
+groups = ["all"]
+
+[[documents]]
+slug = "arch"
+file = "platform-architecture-overview.md"
+title = "Platform Architecture Overview"
+kind = "architecture"
+classification = "nda"
+groups = ["security", "sales-engineering"]

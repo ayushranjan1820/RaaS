@@ -25,6 +25,7 @@ packages/
 skills/             Agent Skills playbooks (SKILL.md + references/schemas/scripts)
 deploy/             Dockerfiles, docker-compose, Helm chart, Bicep, LiteLLM config
 azure-pipelines/    Azure DevOps CI (PR validation) and CD (ACR → AKS)
+evals/              Retrieval golden set (synthetic "Acme Cloud" tenant), harness, thresholds
 docs/               Product, HLD, LLDs, ADRs, runbooks
 ```
 
@@ -67,6 +68,7 @@ When it's up, open http://localhost:3000 for the app and http://localhost:8000/d
 ```bash
 make lint typecheck test       # ruff, import-linter, mypy, pytest, eslint, tsc, vitest
 make test-integration          # Postgres-backed tests, including the tenant-isolation suite
+make eval                      # retrieval eval: recall@k, MRR, quote-found, access leaks (see evals/README.md)
 pnpm --filter @raas/web e2e    # Playwright smoke + accessibility checks
 ```
 

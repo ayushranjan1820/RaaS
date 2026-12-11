@@ -1,0 +1,21 @@
+# Minimum scores for `python -m raas_evals retrieval --check`, per profile (default profile = the
+# embedding backend). `leaks` is a maximum; every other key is a minimum on the report's metric.
+
+# Keyless, deterministic CI smoke (hash embedder + BM25, no reranker). A regression guard set a
+# few points under the measured baseline (2026-12: recall@8 0.939, MRR@8 0.835–0.842, which
+# varies slightly between in-process and server Qdrant). It is not a quality bar.
+[hash]
+"recall@3" = 0.88
+"recall@8" = 0.91
+"mrr@8" = 0.80
+quote_found = 1.0
+leaks = 0
+
+# Production embeddings (nightly, LiteLLM → Azure OpenAI text-embedding-3-large, TEI reranker).
+# The Phase 1 exit criterion. Re-baseline after the first nightly run: production embeddings are
+# expected to beat the hash profile, and the bar should then move up to just under the result.
+[litellm]
+"recall@8" = 0.85
+"mrr@8" = 0.70
+quote_found = 1.0
+leaks = 0

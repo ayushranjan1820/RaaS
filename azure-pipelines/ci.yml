@@ -53,7 +53,7 @@ stages:
                 echo "$1=$v"
                 echo "##vso[task.setvariable variable=$1;isOutput=true]$v"
               }
-              flag python '^(packages/|apps/(api|worker)/|scripts/|deploy/sql/|pyproject\.toml|uv\.lock|\.python-version|conftest\.py)'
+              flag python '^(packages/|apps/(api|worker)/|evals/|scripts/|deploy/sql/|pyproject\.toml|uv\.lock|\.python-version|conftest\.py)'
               flag web '^(apps/web/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)'
               flag helm '^deploy/helm/'
               flag bicep '^deploy/infra/'
@@ -80,7 +80,7 @@ stages:
           - template: templates/setup-python.yml
           - bash: uv run ruff check . && uv run ruff format --check .
             displayName: ruff
-          - bash: uv run mypy packages/core/src apps/api/src apps/worker/src scripts/run.py
+          - bash: uv run mypy packages/core/src apps/api/src apps/worker/src evals/src scripts/run.py
             displayName: mypy
           - bash: uv run lint-imports
             displayName: import-linter
@@ -94,6 +94,20 @@ stages:
             inputs:
               testResultsFiles: $(Common.TestResultsDirectory)/pytest.xml
               testRunTitle: Python
+          # pytest already enforced the keyless retrieval thresholds (evals/tests); this re-runs
+          # the eval for its report, against the raas_test database pytest provisioned, so a PR
+          # shows its recall/MRR next to the baseline in evals/thresholds.toml.
+          - bash: |
+              set -euo pipefail
+              RAAS_DATABASE_URL=postgresql+psycopg://raas_app:app-test-pw@localhost:5432/raas_test \
+              RAAS_QDRANT_URL=http://localhost:6333 RAAS_ENVIRONMENT=test \
+                uv run python -m raas_evals retrieval --embedder hash --reranker none \
+                  --check --out $(Build.ArtifactStagingDirectory)/evals
+              echo "##vso[task.uploadsummary]$(Build.ArtifactStagingDirectory)/evals/retrieval-hash.md"
+            displayName: Retrieval eval report (keyless profile)
+          - publish: $(Build.ArtifactStagingDirectory)/evals
+            artifact: retrieval-eval
+            condition: succeededOrFailed()
 
       - job: web
         displayName: Web (eslint, tsc, vitest, build, Playwright + axe)
