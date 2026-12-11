@@ -8,13 +8,14 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
+import respx
 from runkit import auth
 from sqlalchemy import select, text
 from sqlalchemy.exc import ProgrammingError
 
 from raas_api.main import create_app
 from raas_api.seed import ACME_TENANT_ID, _seed
-from raas_core import db
+from raas_core import db, run_tokens
 from raas_core.models import AuditEvent, Connector, ToolCall
 from raas_core.settings import get_settings
 from raas_core.vault import Owner, create_vault
@@ -250,3 +251,43 @@ async def test_tool_call_audit_is_append_only_and_tenant_scoped(client: httpx.As
             await session.execute(text("DELETE FROM tool_calls"))
     async with db.tenant_session(uuid.uuid4()) as session:
         assert (await session.execute(select(ToolCall))).scalars().all() == []
+
+
+@respx.mock
+async def test_connection_test_goes_through_the_gateway(client: httpx.AsyncClient) -> None:
+    body = {"config": {"org": "acme-cloud"}, "credential": {"auth": "fixture"}}
+    await client.put("/api/v1/connectors/github", headers=auth("mei"), json=body)
+    route = respx.post("http://localhost:8090/internal/check").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "result": {
+                    "tool": "github.get_org_security_settings",
+                    "evidence": [{"claim": "2FA", "passing": True}],
+                },
+            },
+        )
+    )
+    res = await client.post("/api/v1/connectors/github/test", headers=auth("mei"))
+    assert res.status_code == 200, res.text
+    assert res.json()["ok"] is True
+    assert res.json()["evidence"][0]["claim"] == "2FA"
+    sent = route.calls[0].request
+    claims = run_tokens.verify(sent.headers["authorization"].removeprefix("Bearer "))
+    assert claims.purpose == "check"
+    assert claims.connectors == {"github"}
+    assert claims.tenant_id == ACME_TENANT_ID
+
+    respx.post("http://localhost:8090/internal/check").mock(side_effect=httpx.ConnectError("down"))
+    res = await client.post("/api/v1/connectors/github/test", headers=auth("mei"))
+    assert res.status_code == 503
+    assert (
+        await client.post("/api/v1/connectors/slack/test", headers=auth("mei"))
+    ).status_code == 409
+    assert (
+        await client.post("/api/v1/connectors/entra/test", headers=auth("mei"))
+    ).status_code == 404
+    assert (
+        await client.post("/api/v1/connectors/github/test", headers=auth("ana"))
+    ).status_code == 403

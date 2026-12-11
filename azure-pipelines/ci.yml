@@ -80,7 +80,7 @@ stages:
           - template: templates/setup-python.yml
           - bash: uv run ruff check . && uv run ruff format --check .
             displayName: ruff
-          - bash: uv run mypy packages/core/src apps/api/src apps/worker/src evals/src scripts/run.py
+          - bash: uv run mypy packages/core/src apps/api/src apps/worker/src apps/mcp/src evals/src scripts/run.py
             displayName: mypy
           - bash: uv run lint-imports
             displayName: import-linter

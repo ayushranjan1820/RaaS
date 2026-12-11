@@ -44,7 +44,7 @@ lint: ## Lint Python and JS
 	pnpm -r --if-present lint
 
 typecheck: ## Type-check Python and TS
-	uv run mypy packages/core/src apps/api/src apps/worker/src evals/src scripts/run.py
+	uv run mypy packages/core/src apps/api/src apps/worker/src apps/mcp/src evals/src scripts/run.py
 	pnpm -r --if-present typecheck
 
 test: ## Unit tests (Python + JS)

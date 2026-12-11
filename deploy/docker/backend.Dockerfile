@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# raas-backend: FastAPI api, Procrastinate agent-worker and the Alembic migrate Job (one image).
+# raas-backend: FastAPI api, Procrastinate agent-worker, the MCP gateway and the Alembic migrate
+# Job (one image, several entrypoints).
 #   docker build -f deploy/docker/backend.Dockerfile -t raas-backend:local .
 
 # Keep in step with .python-version; uv >= 0.13.14 is required for 3.15.2 (pyproject [tool.uv]).
@@ -21,6 +22,7 @@ COPY pyproject.toml uv.lock .python-version ./
 COPY packages/core/pyproject.toml packages/core/pyproject.toml
 COPY apps/api/pyproject.toml apps/api/pyproject.toml
 COPY apps/worker/pyproject.toml apps/worker/pyproject.toml
+COPY apps/mcp/pyproject.toml apps/mcp/pyproject.toml
 # The eval harness is a workspace member but never ships: only its manifest, so the lock resolves.
 COPY evals/pyproject.toml evals/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
@@ -30,6 +32,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY packages/core packages/core
 COPY apps/api apps/api
 COPY apps/worker apps/worker
+COPY apps/mcp apps/mcp
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --all-packages --no-install-package raas-evals
 

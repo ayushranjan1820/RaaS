@@ -28,7 +28,6 @@ images:
   web: { repository: raas-web, digest: "" }
   fileWorker: { repository: raas-file-worker, digest: "" }        # Phase 1
   workbookAgent: { repository: raas-workbook-agent, digest: "" }  # Phase 4
-  mcp: { repository: raas-mcp, digest: "" }                       # Phase 3
 
 # Non-secret settings for the backend components (rendered into <release>-config; values go
 # through `tpl`, so they may reference the release).
@@ -58,6 +57,16 @@ config:
   # Set RAAS_RERANKER_BACKEND to "none" where no GPU pool exists yet (fused order is kept).
   RAAS_RERANKER_BACKEND: tei
   RAAS_RERANKER_URL: http://tei-reranker.raas-platform.svc.cluster.local:8080
+  # Connectors (Phase 3). The vault key lives in Key Vault: the API and worker identities hold
+  # wrapKey only; the gateway identity also holds unwrapKey (infra.yml assigns the roles).
+  RAAS_VAULT_BACKEND: azure_keyvault
+  RAAS_VAULT_KEY_URL: ""             # https://<vault>.vault.azure.net/keys/connector-kek
+  RAAS_MCP_GATEWAY_URL: "http://{{ include \"raas.fullname\" . }}-mcp-gateway:8090/mcp"
+  RAAS_MCP_TOKEN_PUBLIC_KEY: ""      # PEM Ed25519 public key; the private key is a secret
+  RAAS_WEB_BASE_URL: ""              # https://<app host>, where consent flows return
+  RAAS_GITHUB_APP_SLUG: ""
+  RAAS_GITHUB_APP_ID: ""
+  RAAS_ENTRA_APP_CLIENT_ID: ""
 
 podSecurityContext:
   runAsNonRoot: true
@@ -139,11 +148,13 @@ components:
       - { objectName: raas-redis-url, env: RAAS_REDIS_URL }
       - { objectName: raas-qdrant-api-key, env: RAAS_QDRANT_API_KEY }
       - { objectName: raas-litellm-api-key, env: RAAS_LITELLM_API_KEY }
+      - { objectName: raas-mcp-token-private-key, env: RAAS_MCP_TOKEN_PRIVATE_KEY }
+      - { objectName: raas-connector-state-secret, env: RAAS_CONNECTOR_STATE_SECRET }
     env: {}
     probes: { liveness: /healthz, readiness: /readyz }
     ingressFrom: [web]
     ingressFromGateway: true        # provider webhooks (route.apiPathPrefixes)
-    egressTo: []
+    egressTo: [mcp-gateway]
     writablePaths: [/tmp]
     terminationGracePeriodSeconds: 30
     resources:
@@ -166,11 +177,12 @@ components:
       - { objectName: raas-redis-url, env: RAAS_REDIS_URL }
       - { objectName: raas-qdrant-api-key, env: RAAS_QDRANT_API_KEY }
       - { objectName: raas-litellm-api-key, env: RAAS_LITELLM_API_KEY }
+      - { objectName: raas-mcp-token-private-key, env: RAAS_MCP_TOKEN_PRIVATE_KEY }
       # libpq URL (postgresql://...) that KEDA uses to read the queue depth.
       - { objectName: raas-keda-postgres-connection, env: RAAS_KEDA_POSTGRES_CONNECTION }
     env: {}
     ingressFrom: []
-    egressTo: []
+    egressTo: [mcp-gateway]
     writablePaths: [/tmp]
     # Procrastinate finishes in-flight jobs on SIGTERM; give LLM-bound jobs time to complete.
     terminationGracePeriodSeconds: 120
@@ -229,11 +241,30 @@ components:
     autoscaling: { enabled: false }
     pdb: { maxUnavailable: 1 }
   mcp-gateway:
-    enabled: false
-    image: mcp
-    port: 8080
+    enabled: true
+    # Same backend image, another entrypoint. ClusterIP only; never routed from the gateway.
+    image: backend
+    command: [python, -m, raas_mcp]
+    port: 8090
+    replicas: 2
     useConfig: true
-    ingressFrom: [worker]
+    secrets:
+      - { objectName: raas-database-url, env: RAAS_DATABASE_URL }
+      # Platform consent apps; the per-tenant credentials are sealed in Postgres.
+      - { objectName: raas-github-app-private-key, env: RAAS_GITHUB_APP_PRIVATE_KEY }
+      - { objectName: raas-entra-app-client-secret, env: RAAS_ENTRA_APP_CLIENT_SECRET }
+    env:
+      RAAS_MCP_PORT: "8090"
+    probes: { liveness: /healthz, readiness: /healthz }
+    # Only the backend calls the gateway (drafting runs and connection tests).
+    ingressFrom: [worker, api]
+    # GitHub, Microsoft Graph, ARM and Key Vault data planes are reached over 443
+    # (networkPolicy.egress); narrow it to those hosts with an egress gateway or FQDN policy.
+    egressTo: []
     writablePaths: [/tmp]
-    autoscaling: { enabled: false }
+    terminationGracePeriodSeconds: 30
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 512Mi }
+    autoscaling: { enabled: true, type: hpa, minReplicas: 2, maxReplicas: 4, targetCPU: 70 }
     pdb: { maxUnavailable: 1 }

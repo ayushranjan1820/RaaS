@@ -49,7 +49,8 @@ CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x000
 # Dependencies are synced once up front; concurrent `uv run` syncs would race on the venv.
 UV_RUN = ("uv", "run", "--no-sync")
 
-COLORS = {"api": "36", "worker": "35", "web": "32", "setup": "33", "launcher": "1;37"}
+MCP_PORT = 8090  # the MCP gateway (RAAS_MCP_GATEWAY_URL in .env.example points here)
+COLORS = {"api": "36", "worker": "35", "mcp": "34", "web": "32", "setup": "33", "launcher": "1;37"}
 
 
 class LauncherError(Exception):
@@ -180,11 +181,13 @@ def plan_services(
         "--app=raas_worker.app.app",
         "worker",
     ]
+    gateway = [*uv, "--package", "raas-mcp", "python", "-m", "raas_mcp"]
     web = ["pnpm", "--filter", "@raas/web", "exec", "next", "dev", "--port", str(args.web_port)]
     api_url = f"http://localhost:{args.api_port}"
     return [
         Service("api", api, f"{api_url}/readyz"),
         Service("worker", worker, ""),
+        Service("mcp", gateway, f"http://localhost:{MCP_PORT}/healthz"),
         Service(
             "web",
             web,
@@ -481,7 +484,7 @@ def check_prerequisites(args: argparse.Namespace, console: Console) -> None:
         if not node_version_ok(version):
             raise LauncherError(f"Node.js >= 22.19 is required (found {version.strip()}).")
         resolve_executable("pnpm", "Enable it with `corepack enable` (ships with Node.js).")
-    for port in (args.api_port, args.web_port):
+    for port in (args.api_port, args.web_port, MCP_PORT):
         if not args.docker and tcp_open("127.0.0.1", port):
             raise LauncherError(
                 f"Port {port} is already in use. Stop whatever is using it, or pass "
@@ -609,7 +612,7 @@ def run_docker(args: argparse.Namespace, console: Console, env: dict[str, str]) 
     services = infra_services(args.full)
     console.say("building images and starting everything in containers (Ctrl+C to stop)")
     command = compose_command(ENV_FILE, "--profile", "app", "up", "--build", *services)
-    command += ["migrate", "api", "worker", "web"]
+    command += ["migrate", "api", "worker", "mcp-gateway", "web"]
     try:
         return subprocess.run(
             with_resolved_executable(command), cwd=ROOT, env=env, check=False

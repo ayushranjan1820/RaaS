@@ -25,6 +25,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from urllib.parse import urlencode
 
+import httpx
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
@@ -32,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from raas_api.deps import ContextDep, SessionDep, require_roles
 from raas_api.problems import Problem
-from raas_core import audit
+from raas_core import audit, run_tokens
 from raas_core.connectors import CATALOG, ConnectorType, parse_credential, reveal
 from raas_core.models import Connector, ToolCall
 from raas_core.settings import Settings, get_settings
@@ -413,6 +414,68 @@ async def complete_consent(
         session, ctx, kind, config, credential, enabled=True, request=request, via="consent"
     )
     return _out(kind, row, settings)
+
+
+# --- connection test ---------------------------------------------------------------------------
+
+
+class CheckOut(BaseModel):
+    ok: bool
+    detail: str | None = None
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
+    connector: ConnectorOut
+
+
+@router.post("/{connector_type}/test", response_model=CheckOut)
+async def test_connector(
+    connector_type: str, request: Request, ctx: AdminDep, session: SessionDep
+) -> CheckOut:
+    """Run the connector's first read-only check through the MCP gateway.
+
+    The gateway opens the credential (the API cannot, in Azure), records the call in
+    `tool_calls` and sets the connector's status to active or error.
+    """
+    kind = _kind(connector_type)
+    if not CATALOG[kind].gateway:
+        raise Problem(409, f"{CATALOG[kind].label} is not checked through the MCP gateway")
+    row = await _row(session, kind)
+    if row is None:
+        raise Problem(404, f"{CATALOG[kind].label} is not connected")
+    if not row.enabled:
+        raise Problem(409, f"{CATALOG[kind].label} is disabled")
+    settings = get_settings()
+    token = run_tokens.mint(ctx.tenant_id, {kind}, purpose="check", ttl_seconds=120)
+    base = settings.mcp_gateway_url.rstrip("/").removesuffix("/mcp")
+    try:
+        async with httpx.AsyncClient(timeout=settings.mcp_tool_timeout_seconds + 10) as client:
+            res = await client.post(
+                f"{base}/internal/check",
+                json={"connector": kind},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+    except httpx.HTTPError as exc:
+        raise Problem(503, "The MCP gateway is unreachable") from exc
+    if res.status_code != 200:
+        raise Problem(502, f"The MCP gateway refused the check ({res.status_code})")
+    body = res.json()
+    await audit.record(
+        session,
+        ctx,
+        "connector.tested",
+        target_type="connector",
+        target_id=kind,
+        ip=_ip(request),
+        meta={"ok": bool(body.get("ok"))},
+    )
+    await session.commit()
+    await session.refresh(row)  # the gateway updated status and last_checked_at
+    result = body.get("result") or {}
+    return CheckOut(
+        ok=bool(body.get("ok")),
+        detail=body.get("detail"),
+        evidence=list(result.get("evidence") or []),
+        connector=_out(kind, row, settings),
+    )
 
 
 # --- call audit ---------------------------------------------------------------------------------

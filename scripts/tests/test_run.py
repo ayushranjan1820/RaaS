@@ -74,8 +74,10 @@ def test_modes_are_mutually_exclusive() -> None:
 
 def test_native_plan_on_posix() -> None:
     services = run.plan_services(run.parse_args([]), windows=False)
-    assert [s.name for s in services] == ["api", "worker", "web"]
-    api, worker, web = services
+    assert [s.name for s in services] == ["api", "worker", "mcp", "web"]
+    api, worker, mcp, web = services
+    assert mcp.argv[-3:] == ["python", "-m", "raas_mcp"]
+    assert mcp.health_url == "http://localhost:8090/healthz"
     assert api.argv[:3] == ["uv", "run", "--no-sync"]
     assert "--reload" in api.argv
     assert "--loop" not in api.argv

@@ -147,3 +147,34 @@ def test_candidate_tools_skip_disabled_connectors_and_weak_matches() -> None:
         == []
     )
     assert candidate_tools("Who has access to the office?", {"entra"}) == []
+
+
+def test_run_tokens_round_trip_and_reject_tampering() -> None:
+    import jwt
+
+    from raas_core import run_tokens
+
+    run = uuid.uuid4()
+    token = run_tokens.mint(TENANT, {"entra", "github"}, run_id=run)
+    claims = run_tokens.verify(token)
+    assert claims.tenant_id == TENANT
+    assert claims.run_id == run
+    assert claims.connectors == {"entra", "github"}
+    assert jwt.get_unverified_header(token)["alg"] == "Ed25519"
+
+    with pytest.raises(run_tokens.RunTokenError):
+        run_tokens.verify(token[:-4] + "AAAA")
+    with pytest.raises(run_tokens.RunTokenError):
+        run_tokens.verify(run_tokens.mint(TENANT, {"entra"}, ttl_seconds=-60))
+    with pytest.raises(run_tokens.RunTokenError):  # not read-scoped
+        run_tokens.claims_from({"tenant_id": str(TENANT), "scope": "write"})
+    # The lifetime is capped by settings, whatever the caller asks for.
+    capped = jwt.decode(token, options={"verify_signature": False})
+    assert capped["exp"] - capped["iat"] <= 600
+
+
+def test_shared_environments_need_explicit_token_keys() -> None:
+    from raas_core import run_tokens
+
+    with pytest.raises(run_tokens.RunTokenError, match="RAAS_MCP_TOKEN"):
+        run_tokens.public_key_pem(_shared())

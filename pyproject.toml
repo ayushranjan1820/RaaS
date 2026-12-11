@@ -15,6 +15,7 @@ dev = [
     "httpx>=0.28",
     "import-linter>=2.1",
     "types-pyyaml>=6.0",
+    "respx>=0.22",
 ]
 
 [tool.uv]
@@ -23,12 +24,13 @@ package = false
 required-version = ">=0.13.14"
 
 [tool.uv.workspace]
-members = ["packages/core", "apps/api", "apps/worker", "evals"]
+members = ["packages/core", "apps/api", "apps/worker", "apps/mcp", "evals"]
 
 [tool.uv.sources]
 raas-core = { workspace = true }
 raas-api = { workspace = true }
 raas-worker = { workspace = true }
+raas-mcp = { workspace = true }
 raas-evals = { workspace = true }
 
 [tool.ruff]
@@ -41,7 +43,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PT", "TID"
 ignore = ["S101"]  # asserts are fine in tests
 
 [tool.ruff.lint.isort]
-known-first-party = ["raas_core", "raas_api", "raas_worker", "raas_evals", "conftest"]
+known-first-party = ["raas_core", "raas_api", "raas_worker", "raas_mcp", "raas_evals", "conftest"]
 
 # Security choke points (ADR-0007/0008): only raas_core.db creates engines; provider SDKs and the
 # Qdrant client are only used inside raas_core (llm/retrieval modules arrive in Phase 1).
@@ -75,25 +77,32 @@ exclude = ["migrations/", "tests/"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["packages/core/tests", "apps/api/tests", "apps/worker/tests", "evals/tests", "scripts/tests"]
+testpaths = [
+    "packages/core/tests",
+    "apps/api/tests",
+    "apps/worker/tests",
+    "apps/mcp/tests",
+    "evals/tests",
+    "scripts/tests",
+]
 markers = ["integration: requires a running Postgres (RAAS_TEST_DATABASE_URL)"]
 # In-process Qdrant (tests) ignores payload indexes; the real server honours them.
 filterwarnings = ["ignore:Payload indexes have no effect in the local Qdrant:UserWarning"]
 
 [tool.importlinter]
-root_packages = ["raas_core", "raas_api", "raas_worker", "raas_evals"]
+root_packages = ["raas_core", "raas_api", "raas_worker", "raas_mcp", "raas_evals"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "raas_core is a leaf: it never imports the services built on it"
 type = "forbidden"
 source_modules = ["raas_core"]
-forbidden_modules = ["raas_api", "raas_worker"]
+forbidden_modules = ["raas_api", "raas_worker", "raas_mcp"]
 
 [[tool.importlinter.contracts]]
 name = "Shipped services never import the evaluation harness"
 type = "forbidden"
-source_modules = ["raas_core", "raas_api", "raas_worker"]
+source_modules = ["raas_core", "raas_api", "raas_worker", "raas_mcp"]
 forbidden_modules = ["raas_evals"]
 
 [[tool.importlinter.contracts]]
@@ -103,9 +112,9 @@ source_modules = ["raas_evals"]
 forbidden_modules = ["raas_api"]
 
 [[tool.importlinter.contracts]]
-name = "The API and the workers are independent of each other"
+name = "The API, the workers and the MCP gateway are independent of each other"
 type = "independence"
-modules = ["raas_api", "raas_worker"]
+modules = ["raas_api", "raas_worker", "raas_mcp"]
 
 [[tool.importlinter.contracts]]
 name = "Only raas_core.llm imports model-provider SDKs"
@@ -113,6 +122,7 @@ type = "forbidden"
 source_modules = [
     "raas_api",
     "raas_worker",
+    "raas_mcp",
     "raas_evals",
     "raas_core.answering",
     "raas_core.retrieval",

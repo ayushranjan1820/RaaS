@@ -24,6 +24,11 @@ x-backend-env: &backend-env
   RAAS_OIDC_ISSUER: http://localhost:8080/realms/raas
   RAAS_AUTH_DEV_MODE: "true"
   RAAS_DEV_AUTH_SECRET: ${RAAS_DEV_AUTH_SECRET:-local-dev-only-api-secret-change-me-32b}
+  # Connector credentials: a local dev-only KEK; fixture connectors need no network.
+  RAAS_VAULT_BACKEND: local
+  RAAS_VAULT_LOCAL_KEK: ${RAAS_VAULT_LOCAL_KEK:-bG9jYWwtZGV2LW9ubHkta2VrLW5vdC1mb3ItcHJvZCE=}
+  RAAS_CONNECTORS_ALLOW_FIXTURES: "true"
+  RAAS_MCP_GATEWAY_URL: http://mcp-gateway:8090/mcp
 
 services:
   postgres:
@@ -133,6 +138,14 @@ services:
     profiles: ["app"]
     image: raas-backend:local
     command: ["procrastinate", "--app=raas_worker.app.app", "worker"]
+    environment: *backend-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  mcp-gateway:
+    profiles: ["app"]
+    image: raas-backend:local
+    command: ["python", "-m", "raas_mcp"]
     environment: *backend-env
     depends_on:
       migrate: { condition: service_completed_successfully }
