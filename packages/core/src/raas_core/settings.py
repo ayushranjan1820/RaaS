@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     qdrant_url: str = "http://localhost:6333"  # ":memory:" runs Qdrant in-process (tests)
     qdrant_api_key: SecretStr | None = None
+    # Prefixes collection and alias names (e.g. "staging_") when environments share one Qdrant.
+    qdrant_collection_prefix: str = Field(default="", pattern=r"^[a-z0-9_]*$")
 
     # Auth: OIDC (Keycloak) in every shared environment; HS256 dev tokens only locally/tests.
     oidc_issuer: str = "http://localhost:8080/realms/raas"
@@ -55,6 +57,14 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-large"
     embedding_dim: int = 1536
     embedding_batch_size: int = 64
+
+    # Retrieval: dense + BM25 prefetch -> RRF -> cross-encoder rerank of the top candidates.
+    # "tei" calls Hugging Face Text Embeddings Inference (bge-reranker-v2-m3) at reranker_url;
+    # "none" keeps the fused order (local dev without a GPU).
+    reranker_backend: Literal["tei", "none"] = "tei"
+    reranker_url: str = "http://localhost:8081"
+    retrieval_prefetch: int = 50
+    rerank_candidates: int = 20
 
     # Malware scanning before parsing: Defender for Storage result tags in Azure, clamd locally.
     malware_scanner: Literal["defender", "clamav", "none"] = "defender"

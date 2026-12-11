@@ -117,7 +117,7 @@ def _out(doc: Document, acl: list[str]) -> DocumentOut:
     )
 
 
-def _visible(ctx: TenantContext) -> Select[Document]:
+def visible_documents(ctx: TenantContext) -> Select[Document]:
     """Documents the caller may see (RLS already limits the query to the tenant)."""
     query = select(Document)
     if ctx.has_any(Role.ADMIN, Role.KNOWLEDGE_MANAGER):
@@ -147,8 +147,12 @@ async def _acl(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, l
     return acl
 
 
-async def _get_visible(session: AsyncSession, ctx: TenantContext, doc_id: uuid.UUID) -> Document:
-    doc = (await session.execute(_visible(ctx).where(Document.id == doc_id))).scalar_one_or_none()
+async def _getvisible_documents(
+    session: AsyncSession, ctx: TenantContext, doc_id: uuid.UUID
+) -> Document:
+    doc = (
+        await session.execute(visible_documents(ctx).where(Document.id == doc_id))
+    ).scalar_one_or_none()
     if doc is None:
         raise Problem(404, "Document not found")
     return doc
@@ -206,7 +210,7 @@ async def list_documents(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> DocumentPage:
-    query = _visible(ctx).where(Document.status != "deleting")
+    query = visible_documents(ctx).where(Document.status != "deleting")
     if status:
         query = query.where(Document.status == status)
     if cursor:
@@ -224,7 +228,7 @@ async def list_documents(
 
 @router.get("/{document_id}", response_model=DocumentOut)
 async def get_document(document_id: uuid.UUID, ctx: ContextDep, session: SessionDep) -> DocumentOut:
-    doc = await _get_visible(session, ctx, document_id)
+    doc = await _getvisible_documents(session, ctx, document_id)
     return _out(doc, (await _acl(session, [doc.id]))[doc.id])
 
 
@@ -333,7 +337,7 @@ async def update_document(
     session: SessionDep,
     ctx: CuratorDep,
 ) -> DocumentOut:
-    doc = await _get_visible(session, ctx, document_id)
+    doc = await _getvisible_documents(session, ctx, document_id)
     if doc.status == "deleting":
         raise Problem(409, "The document is being deleted", title="Conflict")
     changes = body.model_dump(exclude_unset=True)
@@ -388,7 +392,7 @@ async def update_document(
 async def delete_document(
     document_id: uuid.UUID, request: Request, session: SessionDep, ctx: CuratorDep
 ) -> dict[str, str]:
-    doc = await _get_visible(session, ctx, document_id)
+    doc = await _getvisible_documents(session, ctx, document_id)
     if doc.status != "deleting":
         doc.status = "deleting"
         await audit.record(

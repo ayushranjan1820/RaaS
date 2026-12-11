@@ -113,3 +113,100 @@ def azurite_connection_string() -> str:
         _unavailable("RAAS_TEST_BLOB_CONNECTION_STRING is not set")
     assert value is not None
     return value
+
+
+@pytest.fixture
+def index_chunks():  # type: ignore[no-untyped-def]
+    """Insert an indexed document with chunks into Postgres and Qdrant (no worker needed).
+
+    Usage: `doc_id, chunk_ids = await index_chunks(vectors, tenant_id, ["text", ...], ...)`.
+    Dense vectors come from the deterministic HashEmbedder at the store's dimension.
+    """
+    import hashlib
+    import uuid
+    from datetime import date
+
+    from raas_core import db
+    from raas_core.embeddings import HashEmbedder
+    from raas_core.models import Chunk, Document, DocumentAcl
+    from raas_core.retrieval.vectorstore import ChunkPoint, VectorStore
+    from raas_core.sparse import encode_document
+
+    async def _index(
+        vectors: VectorStore,
+        tenant_id: uuid.UUID,
+        texts: list[str],
+        *,
+        title: str = "Doc",
+        kind: str = "policy",
+        groups: tuple[str, ...] = ("all",),
+        classification: int = 0,
+        valid_until: date | None = None,
+        heading: str = "Section",
+    ) -> tuple[uuid.UUID, list[uuid.UUID]]:
+        doc_id = uuid.uuid4()
+        chunk_ids = [uuid.uuid4() for _ in texts]
+        async with db.tenant_session(tenant_id) as session, session.begin():
+            session.add(
+                Document(
+                    id=doc_id,
+                    tenant_id=tenant_id,
+                    title=title,
+                    kind=kind,
+                    filename=f"{title}.md",
+                    mime="text/markdown",
+                    size_bytes=1,
+                    sha256=hashlib.sha256(doc_id.bytes).hexdigest(),
+                    blob_key=f"tenants/{tenant_id}/documents/{doc_id}/v1/file",
+                    classification=classification,
+                    status="indexed",
+                    version=1,
+                    valid_until=valid_until,
+                    chunk_count=len(texts),
+                )
+            )
+            await session.flush()
+            session.add_all(
+                DocumentAcl(tenant_id=tenant_id, document_id=doc_id, group_name=g) for g in groups
+            )
+            session.add_all(
+                Chunk(
+                    id=cid,
+                    tenant_id=tenant_id,
+                    document_id=doc_id,
+                    doc_version=1,
+                    ordinal=i,
+                    kind="text",
+                    heading_path=[title, heading],
+                    page_start=i + 1,
+                    page_end=i + 1,
+                    token_count=len(text) // 4 + 1,
+                    text=text,
+                )
+                for i, (cid, text) in enumerate(zip(chunk_ids, texts, strict=True))
+            )
+        dense = await HashEmbedder(vectors.dim).embed(texts)
+        await vectors.upsert(
+            tenant_id,
+            [
+                ChunkPoint(
+                    id=cid,
+                    dense=vec,
+                    sparse=encode_document(text),
+                    payload={
+                        "document_id": str(doc_id),
+                        "doc_version": 1,
+                        "ordinal": i,
+                        "kind": "text",
+                        "status": "active",
+                        "classification": classification,
+                        "acl_groups": sorted(groups),
+                        "valid_until": valid_until.isoformat() if valid_until else None,
+                    },
+                )
+                for i, (cid, text, vec) in enumerate(zip(chunk_ids, texts, dense, strict=True))
+            ],
+        )
+        return doc_id, chunk_ids
+
+    return _index

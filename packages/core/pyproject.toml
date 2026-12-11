@@ -13,6 +13,7 @@ dependencies = [
     "azure-identity>=1.19",
     "qdrant-client>=1.15",
     "httpx>=0.28",
+    "rapidfuzz>=3.10",
 ]
 
 [build-system]

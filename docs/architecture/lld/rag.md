@@ -48,6 +48,8 @@ Statuses: `uploaded → scanning → parsing → indexing → indexed`, or `quar
 
 ## Qdrant
 - **Collections behind aliases:** `chunks_v1`/`library_v1` ← `chunks`/`library`. Re-embedding means building a v2 collection, then swapping the alias.
+- **Shared instances:** `RAAS_QDRANT_COLLECTION_PREFIX` (e.g. `staging_`) prefixes every collection and alias, so environments, or a test run, can share one Qdrant without touching each other's data.
+- **Startup check:** an existing collection whose dense size or distance differs from `RAAS_EMBEDDING_DIM` is refused (`VectorConfigError`, with the fix in the message). Otherwise every upsert would fail and retry.
 - **Vectors:**
   - `dense`: 1536, cosine, int8 scalar quantization. Queries use `rescore=true, oversampling=2.0`.
   - `bm25`: sparse, `modifier=idf`.
@@ -59,22 +61,35 @@ Statuses: `uploaded → scanning → parsing → indexing → indexed`, or `quar
 - **Known limitation:** BM25 IDF is computed across all tenants in the collection. This is documented and accepted.
 
 ## RetrievalService — the single choke point
-The filter is always built server-side; the LLM never supplies filters:
-```
-tenant_id == T
-AND status == "active"
-AND classification <= questionnaire.disclosure_level
-AND acl_groups ANY (tenant.disclosable_groups ∪ {"all"})
-```
-**Pipeline:**
-1. 2–3 query rewrites with the `fast` model.
-2. Prefetch from `dense` (k=50) and `bm25` (k=50).
-3. Fuse with RRF.
-4. Rerank the top 20 at 512 tokens. TEI `bge-reranker-v2-m3` on a GPU pool is the default; Cohere Rerank on Foundry is optional.
-5. Keep the top 8.
-6. Re-check the results against Postgres ACLs (cached).
+Code: `raas_core.retrieval.service`. Every caller passes an **`AccessScope`** built server-side from the principal. Callers never pass filter conditions, and neither does the LLM.
 
-**Viewers:** each viewer is re-checked separately. A viewer who lacks access to a source sees "restricted source" in its place.
+| Principal | Scope |
+|---|---|
+| Questionnaire run (`AccessScope.for_disclosure`) | `classification ≤ disclosure_level`, `acl_groups ANY (tenant.disclosable_groups ∪ {"all"})`, expired evidence excluded |
+| Viewer (`AccessScope.for_viewer`) | curators: every group; others: `{"all"} ∪ their groups`; any classification |
+
+**Rules every scope follows:**
+- `narrowed()` can only tighten a scope (lower the classification, intersect groups, limit to documents or chunk kinds, exclude expired). It never widens one.
+- Every scope adds `tenant_id == T` (through the vector store) and `status == "active"`.
+
+**Pipeline:**
+1. **Queries:** the question plus optional rewrites. Rewrites with the `fast` model arrive with the LLM client in Phase 2.
+2. **Per query:** `dense` and `bm25` prefetch (`RAAS_RETRIEVAL_PREFETCH`, default 50), under the same filter, fused with RRF in Qdrant.
+3. **Across queries:** RRF (k = 60).
+4. **Postgres re-check (source of truth).** A hit is kept only if all of these hold:
+   - the document is `indexed`;
+   - the chunk version equals the document version;
+   - the classification and ACL still satisfy the scope;
+   - validity holds where required.
+   Drifted points are dropped and counted. An ACL change whose sync job hasn't run yet can therefore never leak.
+5. **Rerank** the top `RAAS_RERANK_CANDIDATES` (20) with TEI `bge-reranker-v2-m3` (inputs truncated to 512 tokens). If the reranker fails, the fused order is kept and the result reports `reranked: false`: an outage degrades quality, not availability. Cohere Rerank on Foundry stays optional.
+6. **Keep** the top `limit` (default 8).
+
+**Errors:** an embedding or Qdrant outage raises `RetrievalUnavailableError`. The API answers 503 (problem+json).
+
+**API:**
+- `POST /api/v1/search` serves the playground. Results are what the user may see. `external: true` previews a questionnaire run: disclosable groups only, expired evidence excluded. Query text is never logged.
+- `GET /api/v1/chunks/{id}` serves the citation viewer. It is re-checked per viewer and returns 404 for both "hidden" and "missing", so the existence of a passage never leaks. A viewer without access sees "restricted source" in the UI.
 
 ## Library reuse
 1. Fetch candidates with cosine ≥ 0.85, then rerank them.
@@ -84,9 +99,10 @@ AND acl_groups ANY (tenant.disclosable_groups ∪ {"all"})
 
 ## Citations
 - **Format:** `{chunk_id, chunk_version, quote}`.
-- **`verify_citations` (deterministic).** It checks two things:
-  - The quote appears in the chunk text (normalized; fuzzy match ≥ 0.9).
-  - The chunk is in the retrieved set.
+- **`verify_citations` (deterministic; `raas_core.retrieval.citations`).** It checks two things:
+  - The chunk is in the retrieved set (`not_retrieved` otherwise).
+  - The quote appears in the chunk text. Matching is exact after normalisation (NFKC, typographic quotes and dashes, whitespace, case). Failing that, a fuzzy alignment (rapidfuzz) scoring ≥ 0.9 is accepted, which tolerates parser noise. Quotes under 24 characters must match exactly. A dropped or invented word fails.
+  - The matched span is returned as offsets into the original chunk text, for highlighting.
 - **Support check.** The `judge` model scores whether each cited quote actually supports its claim.
 - **Metrics:**
   - quote-exists rate (target 100 %)

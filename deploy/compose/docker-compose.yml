@@ -17,6 +17,9 @@ x-backend-env: &backend-env
   RAAS_EMBEDDING_BACKEND: ${RAAS_EMBEDDING_BACKEND:-hash}
   RAAS_MALWARE_SCANNER: ${RAAS_MALWARE_SCANNER:-none}
   RAAS_CLAMAV_HOST: clamav
+  # Cross-encoder reranking: "tei" with `--profile rerank` (CPU, slow but real), else fused order.
+  RAAS_RERANKER_BACKEND: ${RAAS_RERANKER_BACKEND:-none}
+  RAAS_RERANKER_URL: http://reranker:80
   RAAS_OIDC_ISSUER: http://localhost:8080/realms/raas
   RAAS_AUTH_DEV_MODE: "true"
   RAAS_DEV_AUTH_SECRET: ${RAAS_DEV_AUTH_SECRET:-local-dev-only-api-secret-change-me-32b}
@@ -93,6 +96,14 @@ services:
     image: axllent/mailpit:v1.27
     ports: ["8025:8025", "1025:1025"]
 
+  reranker:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1
+    profiles: ["rerank"]
+    # Downloads the model from Hugging Face on first start (~2.3 GB, cached in the volume).
+    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--max-input-length", "512", "--auto-truncate"]
+    ports: ["8081:80"]
+    volumes: [tei:/data]
+
   clamav:
     image: clamav/clamav:1.4
     profiles: ["scan"]
@@ -143,3 +154,4 @@ volumes:
   pgdata:
   qdrant:
   azurite:
+  tei:

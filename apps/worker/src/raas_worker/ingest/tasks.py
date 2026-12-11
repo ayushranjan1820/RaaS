@@ -14,7 +14,7 @@ import uuid
 
 from procrastinate import JobContext, RetryStrategy
 
-from raas_core.embeddings import Embedder, create_embedder
+from raas_core.embeddings import embedder
 from raas_core.jobs import Queue, app
 from raas_core.retrieval.vectorstore import VectorStore, vector_store
 from raas_core.storage import blob_store
@@ -27,31 +27,9 @@ log = logging.getLogger(__name__)
 MAX_RETRIES = 8
 RETRY = RetryStrategy(max_attempts=MAX_RETRIES, exponential_wait=2)
 
-_embedder: Embedder | None = None
-_collections_ready = False
-
 
 async def _vectors() -> VectorStore:
-    global _collections_ready
-    store = vector_store()
-    if not _collections_ready:
-        await store.ensure_collections()
-        _collections_ready = True
-    return store
-
-
-def _get_embedder() -> Embedder:
-    global _embedder
-    if _embedder is None:
-        _embedder = create_embedder()
-    return _embedder
-
-
-def set_embedder(embedder: Embedder | None) -> None:
-    """Test hook (mirrors set_blob_store / set_vector_store)."""
-    global _embedder, _collections_ready
-    _embedder = embedder
-    _collections_ready = False
+    return await vector_store().ready()
 
 
 async def deps() -> pipeline.IngestDeps:
@@ -59,7 +37,7 @@ async def deps() -> pipeline.IngestDeps:
     return pipeline.IngestDeps(
         store=store,
         scanner=create_scanner(store),
-        embedder=_get_embedder(),
+        embedder=embedder(),
         vectors=await _vectors(),
     )
 

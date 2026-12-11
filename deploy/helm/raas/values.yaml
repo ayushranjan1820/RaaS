@@ -38,6 +38,7 @@ config:
   RAAS_OIDC_ISSUER: ""              # e.g. https://login.example.com/realms/raas
   RAAS_OIDC_AUDIENCE: raas-api
   RAAS_QDRANT_URL: ""
+  RAAS_QDRANT_COLLECTION_PREFIX: ""  # e.g. "staging_" when environments share one Qdrant
   RAAS_BLOB_BACKEND: azure
   RAAS_BLOB_ACCOUNT_URL: ""         # infra.yml output blobEndpoint; auth is workload identity
   RAAS_BLOB_CONTAINER: documents
@@ -46,6 +47,10 @@ config:
   RAAS_EMBEDDING_MODEL: text-embedding-3-large
   RAAS_EMBEDDING_DIM: "1536"
   RAAS_MALWARE_SCANNER: defender   # verdict read from the blob index tag Defender writes
+  # TEI serving BAAI/bge-reranker-v2-m3 on the GPU pool (platform pipeline), listening on 8080.
+  # Set RAAS_RERANKER_BACKEND to "none" where no GPU pool exists yet (fused order is kept).
+  RAAS_RERANKER_BACKEND: tei
+  RAAS_RERANKER_URL: http://tei-reranker.raas-platform.svc.cluster.local:8080
 
 podSecurityContext:
   runAsNonRoot: true
@@ -94,7 +99,7 @@ networkPolicy:
         matchLabels:
           kubernetes.io/metadata.name: gateway-system
   # Extra egress for every component: managed services outside the cluster (Postgres, Redis,
-  # Qdrant, Key Vault, Entra token endpoint, Azure OpenAI, Blob) and LiteLLM. Narrow these to
+  # Qdrant, Key Vault, Entra token endpoint, Azure OpenAI, Blob), LiteLLM and TEI. Narrow these to
   # ipBlocks per environment.
   egress:
     - ports:
@@ -105,6 +110,7 @@ networkPolicy:
         - { port: 6380, protocol: TCP }
         - { port: 10000, protocol: TCP }
         - { port: 4000, protocol: TCP }
+        - { port: 8080, protocol: TCP }
 
 # One entry per workload, all rendered by templates/components.yaml.
 #   image        key in `images`

@@ -59,16 +59,37 @@ def _match(key: str, value: str) -> qm.FieldCondition:
     return qm.FieldCondition(key=key, match=qm.MatchValue(value=value))
 
 
+class VectorConfigError(Exception):
+    """The existing collection does not match the configured vectors (re-index required)."""
+
+
 class VectorStore:
-    def __init__(self, client: AsyncQdrantClient, dim: int) -> None:
+    def __init__(self, client: AsyncQdrantClient, dim: int, *, prefix: str = "") -> None:
         self.client = client
         self.dim = dim
+        # A prefix lets several environments (or a test run) share one Qdrant instance.
+        self.alias = f"{prefix}{CHUNKS_ALIAS}"
+        self.collection = f"{prefix}{CHUNKS_COLLECTION}"
+        self._ready = False
+
+    async def ready(self) -> VectorStore:
+        """Ensure collections once per process, on first use (Qdrant may start after us)."""
+        if not self._ready:
+            await self.ensure_collections()
+            self._ready = True
+        return self
 
     async def ensure_collections(self) -> None:
-        """Create `chunks_v1`, its payload indexes and the `chunks` alias (idempotent)."""
-        if not await self.client.collection_exists(CHUNKS_COLLECTION):
+        """Create `chunks_v1`, its payload indexes and the `chunks` alias (idempotent).
+
+        An existing collection must match the configured dense size and distance; otherwise
+        every upsert would fail, so refuse to start and say what to do instead.
+        """
+        if await self.client.collection_exists(self.collection):
+            await self._check_existing()
+        else:
             await self.client.create_collection(
-                CHUNKS_COLLECTION,
+                self.collection,
                 vectors_config={DENSE: qm.VectorParams(size=self.dim, distance=qm.Distance.COSINE)},
                 sparse_vectors_config={SPARSE: qm.SparseVectorParams(modifier=qm.Modifier.IDF)},
                 hnsw_config=qm.HnswConfigDiff(m=0, payload_m=16),
@@ -77,28 +98,41 @@ class VectorStore:
                 ),
             )
             await self.client.create_payload_index(
-                CHUNKS_COLLECTION,
+                self.collection,
                 "tenant_id",
                 qm.KeywordIndexParams(type=qm.KeywordIndexType.KEYWORD, is_tenant=True),
             )
             for name in KEYWORD_FIELDS:
                 await self.client.create_payload_index(
-                    CHUNKS_COLLECTION, name, qm.PayloadSchemaType.KEYWORD
+                    self.collection, name, qm.PayloadSchemaType.KEYWORD
                 )
             for name in INTEGER_FIELDS:
                 await self.client.create_payload_index(
-                    CHUNKS_COLLECTION, name, qm.PayloadSchemaType.INTEGER
+                    self.collection, name, qm.PayloadSchemaType.INTEGER
                 )
         aliases = {a.alias_name for a in (await self.client.get_aliases()).aliases}
-        if CHUNKS_ALIAS not in aliases:
+        if self.alias not in aliases:
             await self.client.update_collection_aliases(
                 change_aliases_operations=[
                     qm.CreateAliasOperation(
                         create_alias=qm.CreateAlias(
-                            collection_name=CHUNKS_COLLECTION, alias_name=CHUNKS_ALIAS
+                            collection_name=self.collection, alias_name=self.alias
                         )
                     )
                 ]
+            )
+
+    async def _check_existing(self) -> None:
+        info = await self.client.get_collection(self.collection)
+        vectors = info.config.params.vectors
+        dense = vectors.get(DENSE) if isinstance(vectors, dict) else None
+        if dense is None:
+            raise VectorConfigError(f"Collection {self.collection} has no '{DENSE}' vector")
+        if dense.size != self.dim or dense.distance != qm.Distance.COSINE:
+            raise VectorConfigError(
+                f"Collection {self.collection} stores {dense.size}-dim {dense.distance} vectors "
+                f"but RAAS_EMBEDDING_DIM is {self.dim}: build a new collection generation and "
+                "swap the alias (re-index), or use RAAS_QDRANT_COLLECTION_PREFIX"
             )
 
     async def upsert(self, tenant_id: uuid.UUID, points: Sequence[ChunkPoint]) -> None:
@@ -118,11 +152,11 @@ class VectorStore:
                 )
             )
         for start in range(0, len(structs), UPSERT_BATCH):
-            await self.client.upsert(CHUNKS_ALIAS, structs[start : start + UPSERT_BATCH], wait=True)
+            await self.client.upsert(self.alias, structs[start : start + UPSERT_BATCH], wait=True)
 
     async def delete_document(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
         await self.client.delete(
-            CHUNKS_ALIAS,
+            self.alias,
             points_selector=qm.FilterSelector(
                 filter=tenant_filter(tenant_id, _match("document_id", str(document_id)))
             ),
@@ -135,7 +169,7 @@ class VectorStore:
         if "tenant_id" in payload:
             raise ValueError("tenant_id cannot be changed")
         await self.client.set_payload(
-            CHUNKS_ALIAS,
+            self.alias,
             payload=payload,
             points=tenant_filter(tenant_id, _match("document_id", str(document_id))),
             wait=True,
@@ -143,7 +177,7 @@ class VectorStore:
 
     async def count(self, tenant_id: uuid.UUID, *conditions: qm.Condition) -> int:
         result = await self.client.count(
-            CHUNKS_ALIAS, count_filter=tenant_filter(tenant_id, *conditions), exact=True
+            self.alias, count_filter=tenant_filter(tenant_id, *conditions), exact=True
         )
         return result.count
 
@@ -160,7 +194,7 @@ class VectorStore:
         """Dense + BM25 prefetch under the same tenant-scoped filter, fused with RRF."""
         flt = tenant_filter(tenant_id, *conditions)
         result = await self.client.query_points(
-            CHUNKS_ALIAS,
+            self.alias,
             prefetch=[
                 qm.Prefetch(
                     query=dense,
@@ -199,7 +233,7 @@ def create_vector_store(settings: Settings | None = None) -> VectorStore:
     else:
         key = settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None
         client = AsyncQdrantClient(url=settings.qdrant_url, api_key=key, timeout=30)
-    return VectorStore(client, settings.embedding_dim)
+    return VectorStore(client, settings.embedding_dim, prefix=settings.qdrant_collection_prefix)
 
 
 _store: VectorStore | None = None
@@ -215,3 +249,10 @@ def vector_store() -> VectorStore:
 def set_vector_store(store: VectorStore | None) -> None:
     global _store
     _store = store
+
+
+async def close_vector_store() -> None:
+    global _store
+    if _store is not None:
+        await _store.close()
+    _store = None

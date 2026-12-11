@@ -18,7 +18,7 @@ with your you
 STOPWORDS = frozenset(_STOPWORD_TEXT.split())
 
 # Typographic quotes and dashes fold to ASCII; soft hyphens disappear.
-_FOLD = str.maketrans(
+TYPOGRAPHY_FOLD = str.maketrans(
     {
         "\u2018": "'",
         "\u2019": "'",
@@ -33,7 +33,7 @@ _FOLD = str.maketrans(
 
 def normalize(text: str) -> str:
     """NFKC, unified quotes/dashes, collapsed whitespace, casefolded: for matching, not display."""
-    text = unicodedata.normalize("NFKC", text).translate(_FOLD)
+    text = unicodedata.normalize("NFKC", text).translate(TYPOGRAPHY_FOLD)
     return _SPACE.sub(" ", text).strip().casefold()
 
 

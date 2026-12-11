@@ -15,9 +15,8 @@ from qdrant_client import models as qm
 
 from raas_core.embeddings import HashEmbedder
 from raas_core.retrieval.vectorstore import (
-    CHUNKS_ALIAS,
-    CHUNKS_COLLECTION,
     ChunkPoint,
+    VectorConfigError,
     VectorStore,
     create_vector_store,
 )
@@ -29,24 +28,34 @@ T1, T2 = uuid.uuid4(), uuid.uuid4()
 DOC_A, DOC_B, DOC_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 
 
+TEST_PREFIX = "test_"
+
+
+async def _drop(vs: VectorStore) -> None:
+    for alias in (await vs.client.get_aliases()).aliases:
+        if alias.alias_name == vs.alias:
+            await vs.client.update_collection_aliases(
+                change_aliases_operations=[
+                    qm.DeleteAliasOperation(delete_alias=qm.DeleteAlias(alias_name=vs.alias))
+                ]
+            )
+    if await vs.client.collection_exists(vs.collection):
+        await vs.client.delete_collection(vs.collection)
+
+
+def _settings(dim: int = DIM) -> Settings:
+    # Against a real server, only `test_`-prefixed collections are ever touched.
+    url = os.environ.get("RAAS_TEST_QDRANT_URL") or ":memory:"
+    return Settings(qdrant_url=url, embedding_dim=dim, qdrant_collection_prefix=TEST_PREFIX)
+
+
 @pytest.fixture
 async def store() -> AsyncIterator[VectorStore]:
-    url = os.environ.get("RAAS_TEST_QDRANT_URL", ":memory:")
-    vs = create_vector_store(Settings(qdrant_url=url, embedding_dim=DIM))
-    if url != ":memory:":
-        for alias in (await vs.client.get_aliases()).aliases:
-            if alias.alias_name == CHUNKS_ALIAS:
-                await vs.client.update_collection_aliases(
-                    change_aliases_operations=[
-                        qm.DeleteAliasOperation(
-                            delete_alias=qm.DeleteAlias(alias_name=CHUNKS_ALIAS)
-                        )
-                    ]
-                )
-        if await vs.client.collection_exists(CHUNKS_COLLECTION):
-            await vs.client.delete_collection(CHUNKS_COLLECTION)
+    vs = create_vector_store(_settings())
+    await _drop(vs)
     await vs.ensure_collections()
     yield vs
+    await _drop(vs)
     await vs.close()
 
 
@@ -78,7 +87,14 @@ async def _search(
 async def test_ensure_collections_is_idempotent(store: VectorStore) -> None:
     await store.ensure_collections()
     aliases = {a.alias_name: a.collection_name for a in (await store.client.get_aliases()).aliases}
-    assert aliases[CHUNKS_ALIAS] == CHUNKS_COLLECTION
+    assert (store.alias, store.collection) == (f"{TEST_PREFIX}chunks", f"{TEST_PREFIX}chunks_v1")
+    assert aliases[store.alias] == store.collection
+
+
+async def test_existing_collection_with_other_dimensions_is_refused(store: VectorStore) -> None:
+    other = VectorStore(store.client, DIM * 2, prefix=TEST_PREFIX)
+    with pytest.raises(VectorConfigError, match="re-index"):
+        await other.ready()
 
 
 async def test_queries_never_cross_tenants(store: VectorStore) -> None:

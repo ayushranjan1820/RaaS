@@ -107,3 +107,26 @@ def create_embedder(settings: Settings | None = None) -> Embedder:
     if settings.embedding_backend == "hash":
         return HashEmbedder(settings.embedding_dim)
     return LiteLLMEmbedder(settings)
+
+
+_embedder: Embedder | None = None
+
+
+def embedder() -> Embedder:
+    """Process-wide embedder (one HTTP connection pool per process)."""
+    global _embedder
+    if _embedder is None:
+        _embedder = create_embedder()
+    return _embedder
+
+
+def set_embedder(value: Embedder | None) -> None:
+    global _embedder
+    _embedder = value
+
+
+async def close_embedder() -> None:
+    global _embedder
+    if _embedder is not None:
+        await _embedder.close()
+    _embedder = None

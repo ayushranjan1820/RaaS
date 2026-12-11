@@ -9,8 +9,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from raas_api import problems
-from raas_api.routers import documents, health, workspace
-from raas_core import __version__, db, storage
+from raas_api.routers import documents, health, search, workspace
+from raas_core import __version__, db, embeddings, storage
+from raas_core.retrieval import rerank, vectorstore
 from raas_core.settings import Environment, get_settings
 
 
@@ -26,6 +27,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     finally:
         await storage.blob_store().close()
         storage.set_blob_store(None)
+        # Close only what this process actually created (singletons are lazy).
+        for close in (
+            embeddings.close_embedder,
+            rerank.close_reranker,
+            vectorstore.close_vector_store,
+        ):
+            await close()
         await db.dispose_engine()
 
 
@@ -45,6 +53,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(workspace.router)
     app.include_router(documents.router)
+    app.include_router(search.router)
     return app
 
 

@@ -54,7 +54,11 @@ def test_live_flag_switches_web_to_the_real_api() -> None:
 
 
 def test_no_infra_defaults_to_local_blobs_unless_configured() -> None:
-    keyless = {"RAAS_EMBEDDING_BACKEND": "hash", "RAAS_MALWARE_SCANNER": "none"}
+    keyless = {
+        "RAAS_EMBEDDING_BACKEND": "hash",
+        "RAAS_MALWARE_SCANNER": "none",
+        "RAAS_RERANKER_BACKEND": "none",
+    }
     defaults = run.launcher_defaults(run.parse_args(["--no-infra"]))
     assert defaults == {**keyless, "RAAS_BLOB_BACKEND": "local"}
     assert run.launcher_defaults(run.parse_args([])) == keyless
