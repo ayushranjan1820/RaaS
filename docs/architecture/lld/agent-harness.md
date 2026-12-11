@@ -169,20 +169,49 @@ Human review happens after the graph has finished, on the persisted answer versi
   - Auto-approve off.
   - Human sign-off required before export.
 
-## Skills
+## Skills (implemented in P2.6: `raas_core.skills`, `skills/`)
 Format (Agent Skills):
 ```
-skills/<name>/SKILL.md      # frontmatter: name, description, frameworks, topics; body = playbook
+skills/<name>/SKILL.md      # frontmatter: name, description, metadata {topic, keywords, templates}; body = playbook
 skills/<name>/references/   # control mappings (e.g. SOC 2 CC6.x → question patterns)
 skills/<name>/schemas/      # answer validation JSON Schemas
 skills/<name>/scripts/      # deterministic helpers (workbook skills)
 ```
-- **Selection.** `select_skills` runs the `fast` model over skill *descriptions* only, then loads the bodies of 1–2 skills. This is progressive disclosure.
+- **Loading.** Packs are read from `RAAS_SKILLS_DIR` (the backend image copies `skills/` to `/app/skills`), else from the source checkout. A malformed pack fails loudly: there is a test that parses every pack in the repo.
+- **Selection (v1, deterministic).** `select_skills` picks at most two skills for a question:
+  - Whole-word keyword and phrase hits over the section and question text.
+  - A template match always routes, so a CAIQ v4 questionnaire always gets the `caiq` skill.
+  - This is cheap, explainable and testable. A `fast`-model classifier over the descriptions replaces it once the evals show keyword routing missing questions.
+- **Use.** The selected bodies are added to the drafter's guidance, wrapped in `<skill name="…">`. The first skill's `topic` becomes the question's topic, and that routes its review task to the topic owner's group (`topic_owners`).
+  - Skill bodies are instructions, never facts. Every claim still needs a cited passage.
+  - The skills used are recorded in the answer's provenance.
 - **Caching.** The prefix order is system → skill body → tool definitions → question, which keeps the prompt cache hot.
-- **Initial skills:**
+- **Shipped skills:**
   - soc2, iso27001, caiq, gdpr-privacy (Phase 2)
   - hipaa, pci-dss, ai-governance (Phase 4)
   - spreadsheet-structure, docx-structure (Flue, Phase 4)
+
+## Answer library (implemented in P2.6: `raas_core.library`, `/api/v1/library/answers`)
+- **Write-back.** Approving or editing an answer upserts a `library_answers` entry.
+  - The entry is keyed by sha256 of the normalised question plus answer format, the same key that clusters duplicates within a run.
+  - Abstentions are not written back.
+  - Re-approving identical text keeps the version; changed text bumps it.
+  - The tenant setting `library_writeback: false` turns write-back off.
+- **ACL inheritance.**
+  - Classification is the highest classification among the cited documents.
+  - Groups are the intersection of their ACLs, with `all` treated as neutral. Disjoint groups give an empty list, which no run scope matches.
+  - An answer without sources takes the questionnaire's disclosure level, with groups `all`.
+  - So a reused answer can only reach a questionnaire that could have read every source behind it.
+- **Reuse.** Before the graph runs, `claim` looks up an exact-key entry that is `active` and readable by the run's disclosure scope. A match is reused without any model call:
+  - The answer is written with `source="library"`.
+  - Its confidence comes from the verification signals of an approved answer.
+  - Its provenance records `library_id` and `library_version`.
+  - The tenant setting `library_reuse: false` turns reuse off.
+- **Freshness.** Every source chunk must still be current: same document version, document still indexed, not expired. Otherwise the entry is marked `stale` and the question is drafted afresh. A reviewer rejecting a reused answer also marks its entry stale.
+- **API.**
+  - `GET /api/v1/library/answers` and `GET /api/v1/library/answers/{id}` are filtered by the viewer's scope, the same as `/search`. The list takes `q`, `status`, `topic` and paging.
+  - `DELETE` archives an entry (admin or knowledge manager only, audited). Entries are never hard-deleted.
+- **Later:** near-duplicate reuse (embedding similarity ≥ 0.85, then a `fast` equivalence check tuned to ≥ 0.98 precision), and nightly re-validation through the Batches API.
 
 ## LLM usage notes (Claude)
 - **`claude-opus-5-5`:**

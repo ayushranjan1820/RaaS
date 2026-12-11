@@ -44,6 +44,9 @@ COPY --from=build /opt/venv /opt/venv
 # Alembic config + migrations for the migrate Job (`alembic -c /app/alembic.ini upgrade heads`).
 COPY --chown=raas:raas apps/api/alembic.ini /app/alembic.ini
 COPY --chown=raas:raas apps/api/migrations /app/migrations
+# Agent skills (SKILL.md packs) read by the answer graph; RAAS_SKILLS_DIR points here.
+COPY --chown=raas:raas skills /app/skills
+ENV RAAS_SKILLS_DIR=/app/skills
 WORKDIR /app
 USER 10001:10001
 EXPOSE 8000

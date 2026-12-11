@@ -8,6 +8,8 @@ being drafted cannot be reviewed.
 
 An edit writes a new answer version (`source="human"`) and approves it. Review tasks for the
 question are resolved (current version) or superseded (older versions) in the same transaction.
+Approving (or editing) an answer also writes it back to the answer library for reuse, with the
+access inherited from its sources (`raas_core.library`).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from raas_core.answering.formats import AnswerFormat
+from raas_core.library import mark_stale, write_back
 from raas_core.models import Answer, Question, Questionnaire, ReviewTask
 from raas_core.questionnaires.events import emit
 
@@ -190,6 +193,11 @@ async def review(
         q.confidence = None
 
     await _resolve_tasks(session, q, action, user_id, note)
+    if action in ("approve", "edit") and answer is not None and not answer.insufficient_evidence:
+        await write_back(session, q, answer, user_id=user_id)
+    if action == "reject" and current is not None and current.source == "library":
+        # A reviewer rejected a reused answer: stop reusing it until someone approves again.
+        await mark_stale(session, current.provenance.get("library_id"))
     q.status = STATUS_AFTER[action]
     q.assignee_id = None
     emit(

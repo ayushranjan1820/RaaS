@@ -35,7 +35,7 @@ from raas_core.models import DEFAULT_TENANT_SETTINGS, Question, Questionnaire, R
 from raas_core.questionnaires.events import emit
 from raas_core.settings import Settings, get_settings
 
-GRAPH_VERSION = "answer-v1"
+GRAPH_VERSION = "answer-v2"
 ANSWER_TASK = "run.answer_question"
 Scope = Literal["unanswered", "all"]
 

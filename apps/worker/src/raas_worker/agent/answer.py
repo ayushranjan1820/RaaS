@@ -5,9 +5,13 @@ Transactions are short and the graph runs between them, holding no locks:
 1. claim: lock the question; skip unless its run is running and it is `queued` (or `drafting`:
    this job's own earlier attempt crashed); a cancelled run, a job retried after success, or a
    stale job from an earlier run all end here harmlessly. Mark it `drafting`.
+   Skills are selected here (their bodies become drafting guidance and the first skill's topic
+   becomes the question's topic), and the answer library is consulted: an approved, still
+   current answer the run's scope may read is reused as is, and the graph does not run.
 2. graph: retrieve, draft, judge and score (model calls, no writes besides the usage ledger).
 3. persist: lock the question again; write the next answer version, provenance and, when the
-   answer needs a human, a review task; copy the answer to cluster followers; bump the run.
+   answer needs a human, a review task routed to the topic's owning group; copy the answer to
+   cluster followers; bump the run.
 
 Failures are classified: deterministic ones (budget cap, model refusal, unusable output after
 every route) fail the question now; transient ones (retrieval or providers unavailable) raise so
@@ -24,16 +28,28 @@ from typing import Any
 
 from sqlalchemy import select
 
+from raas_core.answering.confidence import Confidence, Signals, score
 from raas_core.answering.formats import AnswerFormat
 from raas_core.answering.service import locator
 from raas_core.db import tenant_session
+from raas_core.library import LibraryHit, lookup
 from raas_core.llm.budget import LedgerBudget
 from raas_core.llm.catalog import Policy
 from raas_core.llm.client import LLMClient
-from raas_core.models import Answer, Question, Questionnaire, ReviewTask, Run, Tenant
+from raas_core.models import (
+    Answer,
+    Group,
+    Question,
+    Questionnaire,
+    ReviewTask,
+    Run,
+    Tenant,
+    TopicOwner,
+)
 from raas_core.questionnaires.events import emit
-from raas_core.questionnaires.runs import count_finished, tenant_settings
+from raas_core.questionnaires.runs import GRAPH_VERSION, count_finished, tenant_settings
 from raas_core.retrieval.service import AccessScope, RetrievalService
+from raas_core.skills import select_skills
 from raas_worker.agent.graph import (
     AnswerState,
     Deps,
@@ -51,6 +67,8 @@ class Claim:
     ctx: QuestionContext
     run: Run
     threshold: float
+    library: LibraryHit | None = None
+    skills: tuple[str, ...] = ()
 
 
 async def claim(tenant_id: uuid.UUID, run_id: uuid.UUID, question_id: uuid.UUID) -> Claim | str:
@@ -74,6 +92,9 @@ async def claim(tenant_id: uuid.UUID, run_id: uuid.UUID, question_id: uuid.UUID)
         assert questionnaire is not None
         assert tenant is not None
         settings = tenant_settings(tenant.settings)
+        skills = select_skills(q.text, q.section, questionnaire.template)
+        if q.topic is None:
+            q.topic = next((s.topic for s in skills if s.topic), None)
         q.status = "drafting"
         q.attempts += 1
         emit(
@@ -84,22 +105,33 @@ async def claim(tenant_id: uuid.UUID, run_id: uuid.UUID, question_id: uuid.UUID)
             {"question_id": str(q.id), "ref": q.ref},
             run_id=run_id,
         )
+        scope = AccessScope.for_disclosure(
+            tenant_id,
+            disclosure_level=questionnaire.disclosure_level,
+            disclosable_groups=settings["disclosable_groups"],
+        )
         ctx = QuestionContext(
             tenant_id=tenant_id,
             question=q.text,
             section=q.section,
             answer_format=AnswerFormat.model_validate(q.answer_format),
-            scope=AccessScope.for_disclosure(
-                tenant_id,
-                disclosure_level=questionnaire.disclosure_level,
-                disclosable_groups=settings["disclosable_groups"],
-            ),
+            scope=scope,
+            guidance=tuple(s.guidance() for s in skills),
         )
+        hit = None
+        if settings.get("library_reuse", True):
+            hit = await lookup(session, scope, q.text, q.answer_format)
         session.expunge(run)
-        return Claim(ctx, run, float(settings["confidence_threshold"]))
+        return Claim(
+            ctx,
+            run,
+            float(settings["confidence_threshold"]),
+            library=hit,
+            skills=tuple(s.name for s in skills),
+        )
 
 
-def _answer_fields(state: AnswerState) -> dict[str, Any]:
+def _answer_fields(state: AnswerState, skills: tuple[str, ...] = ()) -> dict[str, Any]:
     drafted = state["drafted"]
     out = drafted.output
     confidence = state["confidence"]
@@ -130,7 +162,8 @@ def _answer_fields(state: AnswerState) -> dict[str, Any]:
         "confidence": Decimal(str(confidence.value)),
         "breakdown": {**confidence.breakdown, "value": confidence.value},
         "provenance": {
-            "graph_version": "answer-v1",
+            "graph_version": GRAPH_VERSION,
+            "skills": list(skills),
             "drafts": state["drafts"],
             "queries": state["queries"],
             "reranked": state["reranked"],
@@ -157,11 +190,56 @@ def _answer_fields(state: AnswerState) -> dict[str, Any]:
     }
 
 
+def library_confidence(threshold: float) -> Confidence:
+    """A reused answer was approved by a human against sources that are still current."""
+    return score(
+        Signals(citation_validity=1.0, support=1.0, abstained=False, retrieval=1.0), threshold
+    )
+
+
+def _library_fields(hit: LibraryHit, confidence: Confidence) -> dict[str, Any]:
+    return {
+        "source": "library",
+        "short_value": hit.short_value,
+        "answer_text": hit.answer_text,
+        "citations": hit.citations,
+        "assumptions": [],
+        "flags": [],
+        "insufficient_evidence": False,
+        "confidence": Decimal(str(confidence.value)),
+        "breakdown": {**confidence.breakdown, "value": confidence.value},
+        "provenance": {
+            "graph_version": GRAPH_VERSION,
+            "library_id": str(hit.id),
+            "library_version": hit.version,
+            "approved_at": hit.approved_at.isoformat(),
+            "review_reasons": confidence.reasons,
+            "calls": [],
+            "cost_usd": "0",
+        },
+    }
+
+
+async def _review_group(session: Any, topic: str | None) -> str | None:
+    if topic is None:
+        return None
+    name: str | None = (
+        await session.execute(
+            select(Group.name)
+            .join(TopicOwner, TopicOwner.group_id == Group.id)
+            .where(TopicOwner.topic == topic)
+        )
+    ).scalar_one_or_none()
+    return name
+
+
 async def persist(
-    tenant_id: uuid.UUID, run_id: uuid.UUID, question_id: uuid.UUID, state: AnswerState
+    tenant_id: uuid.UUID,
+    run_id: uuid.UUID,
+    question_id: uuid.UUID,
+    confidence: Confidence,
+    fields: dict[str, Any],
 ) -> str:
-    confidence = state["confidence"]
-    fields = _answer_fields(state)
     status = "needs_review" if confidence.needs_review else "ready"
     async with tenant_session(tenant_id) as session, session.begin():
         leader = (
@@ -214,6 +292,7 @@ async def persist(
                         question_id=q.id,
                         answer_version=q.answer_version,
                         reason=confidence.reasons,
+                        group_name=await _review_group(session, q.topic or leader.topic),
                     )
                 )
             emit(
@@ -227,6 +306,7 @@ async def persist(
                     "status": status,
                     "confidence": confidence.value,
                     "version": q.answer_version,
+                    "source": fields["source"],
                 },
                 run_id=run_id,
             )
@@ -285,6 +365,13 @@ async def answer_question(
         log.info("question=%s run=%s skipped: %s", question_id, run_id, claimed)
         return claimed
     run = claimed.run
+    if claimed.library is not None:
+        confidence = library_confidence(claimed.threshold)
+        status = await persist(
+            tenant_id, run_id, question_id, confidence, _library_fields(claimed.library, confidence)
+        )
+        log.info("question=%s run=%s status=%s reused library", question_id, run_id, status)
+        return status
     deps = Deps(
         llm=llm,
         search=tenant_search(retrieval),
@@ -293,7 +380,8 @@ async def answer_question(
         threshold=claimed.threshold,
     )
     state = await run_graph(deps, claimed.ctx)
-    status = await persist(tenant_id, run_id, question_id, state)
+    fields = _answer_fields(state, claimed.skills)
+    status = await persist(tenant_id, run_id, question_id, state["confidence"], fields)
     log.info(
         "question=%s run=%s status=%s confidence=%s drafts=%s",
         question_id,

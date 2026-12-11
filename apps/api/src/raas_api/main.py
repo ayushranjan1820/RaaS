@@ -14,6 +14,7 @@ from raas_api.routers import (
     documents,
     exports,
     health,
+    library,
     questionnaires,
     review,
     runs,
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(runs.router)
     app.include_router(review.router)
     app.include_router(exports.router)
+    app.include_router(library.router)
     return app
 
 

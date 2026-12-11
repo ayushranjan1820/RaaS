@@ -618,6 +618,59 @@ class Export(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+LIBRARY_STATUSES = ("active", "stale", "archived")
+
+
+class LibraryAnswer(Base):
+    """An approved answer kept for reuse, with the ACLs of the sources behind it.
+
+    `classification` is the highest classification among its source documents and
+    `acl_groups` the intersection of their groups, so a reused answer never reaches a reader
+    who could not read every source. Entries go `stale` when a source document changes.
+    """
+
+    __tablename__ = "library_answers"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "key", name="uq_library_answers_tenant_key"),
+        CheckConstraint(f"status IN {_in(LIBRARY_STATUSES)}", name="status_valid"),
+        Index("ix_library_answers_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    # sha256 of the normalised question and answer format: the exact-reuse key.
+    key: Mapped[str] = mapped_column(String(64), nullable=False)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    answer_format: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    short_value: Mapped[str | None] = mapped_column(String(200))
+    answer_text: Mapped[str] = mapped_column(Text, nullable=False)
+    citations: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    # [{chunk_id, document_id, doc_version}] the answer depends on (freshness check).
+    sources: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    topic: Mapped[str | None] = mapped_column(String(100))
+    classification: Mapped[int] = mapped_column(Integer, nullable=False)
+    acl_groups: Mapped[list[str]] = mapped_column(
+        ARRAY(String), nullable=False, server_default=text("'{}'")
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    source_question_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questions.id", ondelete="SET NULL")
+    )
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    approved_at: Mapped[datetime] = _created_at()
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 # Tables protected by RLS and the column holding the tenant id.
 RLS_TABLES: dict[str, str] = {
     "tenants": "id",
@@ -638,4 +691,5 @@ RLS_TABLES: dict[str, str] = {
     "review_tasks": "tenant_id",
     "run_events": "tenant_id",
     "exports": "tenant_id",
+    "library_answers": "tenant_id",
 }

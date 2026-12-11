@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     # single run may reserve.
     run_concurrency: int = Field(default=32, ge=1, le=256)
     max_run_budget_usd: float = 200.0
+    # Agent skills (SKILL.md packs); empty means the source checkout's skills/ folder.
+    skills_dir: str = ""
 
     # Embeddings: "litellm" calls LiteLLM's `text-embedding-3-large` deployment at 1536 dims;
     # "hash" is a deterministic offline embedder for tests and keyless local dev only.
