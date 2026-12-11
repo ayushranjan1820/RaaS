@@ -46,19 +46,23 @@ export const DOCUMENT_STATUS_LABEL: Record<DocumentStatus, string> = {
 };
 
 export const QUESTION_STATUS_LABEL: Record<QuestionStatus, string> = {
-  pending: "Queued",
+  pending: "Not started",
+  queued: "Queued",
   drafting: "Drafting",
   verifying: "Verifying",
   ready: "Ready",
   needs_review: "Needs review",
   approved: "Approved",
   rejected: "Rejected",
+  skipped: "Skipped",
+  failed: "Failed",
 };
 
 export const QUESTIONNAIRE_STATUS_LABEL: Record<QuestionnaireStatus, string> = {
   uploaded: "Uploaded",
   analyzing: "Analyzing structure",
   mapping_review: "Confirm mapping",
+  ready: "Ready to run",
   queued: "Queued",
   running: "Running",
   in_review: "In review",
@@ -87,6 +91,30 @@ export const FLAG_LABEL: Record<ReviewFlag, { label: string; description: string
   library_reuse: {
     label: "Library answer reused",
     description: "Adapted from an approved library answer whose sources are still current.",
+  },
+  invalid_citation: {
+    label: "Citation not verified",
+    description: "A quoted passage could not be found verbatim in the cited source.",
+  },
+  uncited: {
+    label: "No citation",
+    description: "The answer makes claims without citing a source passage.",
+  },
+  expired_source: {
+    label: "Expired source",
+    description: "A cited document is past its validity date; check for a newer version.",
+  },
+  contradiction: {
+    label: "Contradiction",
+    description: "The judge model found sources that contradict the answer.",
+  },
+  unsupported_short_value: {
+    label: "Short answer not supported",
+    description: "The Yes/No value is not clearly grounded in the cited passages.",
+  },
+  low_confidence: {
+    label: "Below the confidence threshold",
+    description: "Verification signals are too weak to skip human review.",
   },
 };
 

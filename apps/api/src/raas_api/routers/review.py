@@ -14,7 +14,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import StreamingResponse
@@ -85,6 +85,7 @@ class ReviewTaskOut(BaseModel):
     question_ref: str
     question_text: str
     question_status: str
+    answer_format: dict[str, Any]
     section: str | None
     topic: str | None
     questionnaire_id: uuid.UUID
@@ -133,6 +134,7 @@ async def list_review_tasks(
             question_ref=q.ref,
             question_text=q.text,
             question_status=q.status,
+            answer_format=q.answer_format,
             section=q.section,
             topic=q.topic,
             questionnaire_id=qn.id,

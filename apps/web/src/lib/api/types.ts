@@ -105,8 +105,9 @@ export interface LibraryAnswer {
   frameworks: string[];
   classification: Classification;
   status: LibraryStatus;
-  usedCount: number;
-  approvedBy: string;
+  usedCount?: number;
+  version?: number;
+  approvedBy?: string;
   approvedAt: string;
   staleReason?: string;
 }
@@ -115,6 +116,7 @@ export type QuestionnaireStatus =
   | "uploaded"
   | "analyzing"
   | "mapping_review"
+  | "ready"
   | "queued"
   | "running"
   | "in_review"
@@ -130,7 +132,7 @@ export interface Questionnaire {
   format: "xlsx" | "docx" | "csv";
   disclosureLevel: Classification;
   status: QuestionnaireStatus;
-  dueDate: string;
+  dueDate: string | null;
   owner: string;
   totals: {
     questions: number;
@@ -145,12 +147,15 @@ export interface Questionnaire {
 
 export type QuestionStatus =
   | "pending"
+  | "queued"
   | "drafting"
   | "verifying"
   | "ready"
   | "needs_review"
   | "approved"
-  | "rejected";
+  | "rejected"
+  | "skipped"
+  | "failed";
 
 export interface Citation {
   id: string;
@@ -158,8 +163,9 @@ export interface Citation {
   documentTitle: string;
   locator: string; // e.g. "§4.2 · p.12" or "CC6.1 · p.42"
   quote: string;
-  context: string; // surrounding paragraph, the quote appears verbatim inside it
+  context: string; // surrounding paragraph, the quote appears verbatim inside it (empty: load via chunkId)
   verified: boolean;
+  chunkId?: string | null;
 }
 
 export interface Evidence {
@@ -185,7 +191,13 @@ export type ReviewFlag =
   | "soc2_exception"
   | "insufficient_evidence"
   | "policy_ambiguity"
-  | "library_reuse";
+  | "library_reuse"
+  | "invalid_citation"
+  | "uncited"
+  | "expired_source"
+  | "contradiction"
+  | "unsupported_short_value"
+  | "low_confidence";
 
 export interface Question {
   id: string;
@@ -206,6 +218,12 @@ export interface Question {
   flags: ReviewFlag[];
   assignee?: string;
   reviewNote?: string;
+  /** Live API only: the answer version reviews must name (optimistic concurrency). */
+  answerVersion?: number;
+  /** Live API only: citations/breakdown are loaded on demand from GET /questions/{id}/answers. */
+  detailPending?: boolean;
+  source?: "draft" | "library" | "human";
+  error?: string;
 }
 
 export type ConnectorStatus = "connected" | "available" | "error" | "coming_soon";

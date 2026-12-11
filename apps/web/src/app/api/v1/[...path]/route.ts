@@ -27,11 +27,23 @@ const PROBLEM_TITLE: Record<number, string> = {
   422: "Unprocessable Content",
 };
 
-const reviewAction = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("approve") }),
-  z.object({ type: z.literal("reject"), note: z.string().max(2000).optional() }),
-  z.object({ type: z.literal("edit"), shortValue: z.string().min(1).max(200), answer: z.string().min(1).max(8000) }),
-]);
+/** The API's review body (POST /questions/{id}/review); the mock applies it to the fixtures. */
+const reviewIn = z.object({
+  action: z.enum(["approve", "edit", "reject", "skip"]),
+  expected_version: z.number().int().min(0),
+  note: z.string().max(2000).optional(),
+  short_value: z.string().max(200).optional(),
+  answer_text: z.string().max(20000).optional(),
+});
+
+/** Endpoints only the live API serves (runs, exports, structure, SSE, uploads). */
+const LIVE_ONLY_SUBRESOURCES = new Set(["runs", "exports", "estimate", "events", "structure", "approve"]);
+const liveOnly = () =>
+  problem(
+    501,
+    "Needs the live API",
+    "This demo workspace uses sample data. Start RaaS with the live API (./run.sh --live) to upload, run and export questionnaires.",
+  );
 
 /** Upstream response headers that must not be relayed: hop-by-hop, framing, and cookies. */
 const DROP_RESPONSE_HEADERS = [
@@ -177,6 +189,16 @@ async function mock(request: NextRequest, path: string[]): Promise<Response> {
     throw err;
   }
 
+  if (
+    (resource === "questionnaires" && sub && LIVE_ONLY_SUBRESOURCES.has(sub)) ||
+    resource === "runs" ||
+    resource === "exports" ||
+    resource === "answer-preview"
+  )
+    return liveOnly();
+  if (resource === "questionnaires" && !id && request.method === "POST") return liveOnly();
+  if (resource === "questions" && id && sub === "answers" && request.method === "GET") return NextResponse.json([]);
+
   if (request.method === "GET") {
     if (resource === "questionnaires" && !id) return NextResponse.json(mockDb.questionnaires());
     if (resource === "questionnaires" && id && sub === "questions") return NextResponse.json(mockDb.questions(id));
@@ -192,10 +214,20 @@ async function mock(request: NextRequest, path: string[]): Promise<Response> {
 
   if (request.method === "POST" && resource === "questions" && id && sub === "review") {
     if (session.user.role === "viewer") return problem(403, "Forbidden", "Viewers cannot review answers.");
-    const parsed = reviewAction.safeParse(await request.json().catch(() => null));
+    const parsed = reviewIn.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return problem(422, "Invalid review action", parsed.error.issues[0]?.message);
-    const updated = mockDb.review(id, parsed.data);
-    return updated ? NextResponse.json(updated) : problem(409, "Question is not reviewable");
+    const body = parsed.data;
+    if (body.action === "reject" && !body.note?.trim()) return problem(422, "Invalid review action", "Say why the answer is rejected");
+    if (body.action === "edit" && !body.answer_text?.trim()) return problem(422, "Invalid review action", "An edit needs the answer text");
+    const updated = mockDb.review(id, body);
+    return updated
+      ? NextResponse.json({
+          question_id: updated.id,
+          status: updated.status,
+          answer_version: updated.answerVersion ?? 1,
+          questionnaire_status: mockDb.questionnaire(updated.questionnaireId)?.status ?? "in_review",
+        })
+      : problem(409, "Question is not reviewable");
   }
 
   return problem(405, "Method not allowed");

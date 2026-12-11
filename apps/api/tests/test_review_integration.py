@@ -40,6 +40,7 @@ async def test_review_queue_lists_routed_answers(drafting_client: httpx.AsyncCli
     [task] = res.json()
     assert task["question_ref"] == "TVM-07.1"
     assert task["questionnaire_name"] == "Globex CAIQ"
+    assert task["answer_format"]["allowed_values"] == ["Yes", "No", "NA"]
     assert "insufficient_evidence" in task["reason"]
     assert task["answer"]["version"] == 1
     assert task["answer"]["citations"] == 0

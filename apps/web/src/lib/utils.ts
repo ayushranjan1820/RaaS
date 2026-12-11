@@ -26,7 +26,8 @@ export function formatCurrency(value: number): string {
 }
 
 /** Calendar date in UTC, so server and browser render the same text (no hydration mismatch). */
-export function formatDate(iso: string): string {
+export function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(
     new Date(iso),
   );

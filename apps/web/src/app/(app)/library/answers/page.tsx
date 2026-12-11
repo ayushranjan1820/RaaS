@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api/client";
+import { api, apiMode } from "@/lib/api/client";
 import { formatDate } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Answer library" };
@@ -14,8 +14,10 @@ export const metadata: Metadata = { title: "Answer library" };
 export default async function AnswerLibraryPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { q } = await searchParams;
   const needle = q?.trim().toLowerCase() ?? "";
-  const library = await api.library();
-  const results = needle
+  // Live: the API searches (within what this viewer may read); mock: filter the fixtures here.
+  const live = apiMode() === "live";
+  const library = await api.library(live ? q?.trim() || undefined : undefined);
+  const results = needle && !live
     ? library.filter((a) =>
         [a.question, a.answer, ...a.topics, ...a.frameworks].some((field) => field.toLowerCase().includes(needle)),
       )
@@ -70,6 +72,8 @@ export default async function AnswerLibraryPage({ searchParams }: { searchParams
                   <Badge tone="warning">
                     <AlertTriangle aria-hidden="true" className="size-3.5" /> Stale
                   </Badge>
+                ) : a.status === "archived" ? (
+                  <Badge tone="neutral">Archived</Badge>
                 ) : (
                   <Badge tone="success">Active</Badge>
                 )}
@@ -81,19 +85,22 @@ export default async function AnswerLibraryPage({ searchParams }: { searchParams
               </div>
               <h2 className="text-lg leading-snug text-ink-950">{a.question}</h2>
               <p className="text-[0.9375rem] leading-relaxed text-ink-800">
-                <span className="mr-2 font-semibold text-ink-950">{a.shortValue}.</span>
+                {a.shortValue ? <span className="mr-2 font-semibold text-ink-950">{a.shortValue}.</span> : null}
                 {a.answer.replace(/^(Yes|No)\.\s*/, "")}
               </p>
               {a.staleReason ? (
                 <p className="border-l-[3px] border-warning-600 bg-warning-50 px-3 py-2 text-sm text-ink-800">{a.staleReason}</p>
               ) : null}
               <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-line pt-3 text-xs text-ink-500">
-                <span className="font-mono">{a.frameworks.join(" · ")}</span>
+                {a.frameworks.length ? <span className="font-mono">{a.frameworks.join(" · ")}</span> : null}
+                {a.usedCount !== undefined ? (
+                  <span>
+                    Reused <span className="tabular font-semibold text-ink-800">{a.usedCount}</span> times
+                  </span>
+                ) : null}
+                {a.version !== undefined ? <span>Version {a.version}</span> : null}
                 <span>
-                  Reused <span className="tabular font-semibold text-ink-800">{a.usedCount}</span> times
-                </span>
-                <span>
-                  Approved by {a.approvedBy} on {formatDate(a.approvedAt)}
+                  Approved {a.approvedBy ? `by ${a.approvedBy} ` : ""}on {formatDate(a.approvedAt)}
                 </span>
               </div>
             </article>

@@ -25,13 +25,16 @@ type Tone = NonNullable<BadgeProps["tone"]>;
 type Spec = { tone: Tone; icon: LucideIcon; spin?: boolean };
 
 const QUESTION_SPEC: Record<QuestionStatus, Spec> = {
-  pending: { tone: "neutral", icon: Clock3 },
+  pending: { tone: "neutral", icon: CircleDashed },
+  queued: { tone: "neutral", icon: Clock3 },
   drafting: { tone: "neutral", icon: Loader2, spin: true },
   verifying: { tone: "info", icon: Loader2, spin: true },
   ready: { tone: "success", icon: CheckCircle2 },
   needs_review: { tone: "warning", icon: AlertTriangle },
   approved: { tone: "ink", icon: ShieldCheck },
   rejected: { tone: "danger", icon: XCircle },
+  skipped: { tone: "neutral", icon: CircleSlash },
+  failed: { tone: "danger", icon: XCircle },
 };
 
 /** Status pill: color is always paired with an icon and a text label (never color alone). */
@@ -50,6 +53,7 @@ const QUESTIONNAIRE_SPEC: Record<QuestionnaireStatus, Spec> = {
   uploaded: { tone: "neutral", icon: Clock3 },
   analyzing: { tone: "info", icon: Loader2, spin: true },
   mapping_review: { tone: "ember", icon: CircleDashed },
+  ready: { tone: "neutral", icon: Clock3 },
   queued: { tone: "neutral", icon: Clock3 },
   running: { tone: "info", icon: Loader2, spin: true },
   in_review: { tone: "warning", icon: AlertTriangle },

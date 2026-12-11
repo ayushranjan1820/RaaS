@@ -1,12 +1,21 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
-import { AlertTriangle, BookOpenCheck, Check, FileSearch, Info, Pencil, Search, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { AlertTriangle, BookOpenCheck, Check, FileSearch, Info, Pencil, Search, SkipForward, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import {
+  type AnswerWire,
+  type ReviewInWire,
+  type ReviewOutWire,
+  type RunEventWire,
+  withAnswerDetail,
+} from "@/lib/api/questionnaire-wire";
 import type { Citation, Question, QuestionStatus, ReviewFlag } from "@/lib/api/types";
+import { type ChunkWire, problemMessage } from "@/lib/api/wire";
 import { FLAG_LABEL } from "@/lib/labels";
 import { cn, formatPercent } from "@/lib/utils";
 import { ConfidenceMeter } from "./confidence-meter";
@@ -17,27 +26,100 @@ type Filter = "all" | "needs_review" | "ready" | "approved" | "in_progress";
 
 const FILTERS: { id: Filter; label: string; match: (s: QuestionStatus) => boolean }[] = [
   { id: "all", label: "All", match: () => true },
-  { id: "needs_review", label: "Needs review", match: (s) => s === "needs_review" || s === "rejected" },
+  { id: "needs_review", label: "Needs review", match: (s) => s === "needs_review" || s === "rejected" || s === "failed" },
   { id: "ready", label: "Ready", match: (s) => s === "ready" },
-  { id: "approved", label: "Approved", match: (s) => s === "approved" },
-  { id: "in_progress", label: "In progress", match: (s) => s === "pending" || s === "drafting" || s === "verifying" },
+  { id: "approved", label: "Approved", match: (s) => s === "approved" || s === "skipped" },
+  { id: "in_progress", label: "In progress", match: (s) => s === "queued" || s === "drafting" || s === "verifying" },
 ];
 
-const REVIEWABLE: QuestionStatus[] = ["ready", "needs_review", "approved", "rejected"];
+const REVIEWABLE: QuestionStatus[] = ["ready", "needs_review", "approved", "rejected", "skipped", "failed", "pending"];
+/** Statuses with no answer yet: edit (write one) and skip are the only actions. */
+const UNANSWERED: QuestionStatus[] = ["pending", "failed"];
 
-type ReviewAction = { type: "approve" } | { type: "reject"; note?: string } | { type: "edit"; shortValue: string; answer: string };
+type ReviewAction =
+  | { type: "approve" }
+  | { type: "skip" }
+  | { type: "reject"; note: string }
+  | { type: "edit"; shortValue: string; answer: string };
 
-async function postReview(questionId: string, action: ReviewAction): Promise<Question> {
-  const res = await fetch(`/api/v1/questions/${encodeURIComponent(questionId)}/review`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-    body: JSON.stringify(action),
-  });
-  if (!res.ok) {
-    const problem = (await res.json().catch(() => null)) as { title?: string; detail?: string } | null;
-    throw new Error(problem?.detail ?? problem?.title ?? `Request failed (${res.status})`);
+function toReviewIn(action: ReviewAction, version: number): ReviewInWire {
+  switch (action.type) {
+    case "edit":
+      return { action: "edit", expected_version: version, short_value: action.shortValue || undefined, answer_text: action.answer };
+    case "reject":
+      return { action: "reject", expected_version: version, note: action.note };
+    default:
+      return { action: action.type, expected_version: version };
   }
-  return (await res.json()) as Question;
+}
+
+async function postReview(question: Question, action: ReviewAction): Promise<Question> {
+  const res = await fetch(`/api/v1/questions/${encodeURIComponent(question.id)}/review`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toReviewIn(action, question.answerVersion ?? 1)),
+  });
+  if (!res.ok) throw new Error(await problemMessage(res, `Request failed (${res.status})`));
+  const out = (await res.json()) as ReviewOutWire;
+  const edited = action.type === "edit";
+  return {
+    ...question,
+    status: out.status,
+    answerVersion: out.answer_version,
+    ...(edited ? { shortValue: action.shortValue || null, answer: action.answer, source: "human" as const, confidence: null } : {}),
+    ...(action.type === "reject" ? { reviewNote: action.note } : {}),
+  };
+}
+
+async function fetchAnswers(questionId: string): Promise<AnswerWire[]> {
+  const res = await fetch(`/api/v1/questions/${encodeURIComponent(questionId)}/answers`, { cache: "no-store" });
+  if (!res.ok) throw new Error(await problemMessage(res, "Could not load the answer"));
+  return (await res.json()) as AnswerWire[];
+}
+
+const EVENT_TYPES = ["question_started", "question_answered", "question_failed", "question_reviewed"] as const;
+const REFRESH_EVENTS = ["run_started", "run_finished", "questionnaire_completed", "export_ready", "export_failed"] as const;
+
+/**
+ * Live grid: follows GET /questionnaires/{id}/events (SSE through the BFF; EventSource resumes with
+ * Last-Event-ID) and patches question rows as the worker and other reviewers change them.
+ */
+function useQuestionnaireEvents(questionnaireId: string | undefined, onEvent: (e: RunEventWire) => void) {
+  const handler = useRef(onEvent);
+  handler.current = onEvent;
+  useEffect(() => {
+    if (!questionnaireId || typeof EventSource === "undefined") return;
+    const source = new EventSource(`/api/v1/questionnaires/${encodeURIComponent(questionnaireId)}/events`);
+    const listener = (msg: MessageEvent<string>) => {
+      try {
+        handler.current(JSON.parse(msg.data) as RunEventWire);
+      } catch {
+        /* ignore malformed frames */
+      }
+    };
+    for (const type of [...EVENT_TYPES, ...REFRESH_EVENTS]) source.addEventListener(type, listener);
+    return () => source.close();
+  }, [questionnaireId]);
+}
+
+export function applyEvent(questions: Question[], event: RunEventWire): Question[] {
+  const p = event.payload as { question_id?: string; status?: QuestionStatus; confidence?: number; version?: number; error?: string };
+  if (!p.question_id) return questions;
+  return questions.map((q) => {
+    if (q.id !== p.question_id) return q;
+    if (event.type === "question_started") return { ...q, status: "drafting" };
+    if (event.type === "question_failed") return { ...q, status: "failed", ...(p.error ? { error: p.error } : {}) };
+    const version = p.version ?? q.answerVersion ?? 0;
+    const changed = version !== (q.answerVersion ?? 0);
+    return {
+      ...q,
+      status: p.status ?? q.status,
+      confidence: p.confidence ?? q.confidence,
+      answerVersion: version,
+      // A new answer version: reload its text and citations when the row is opened.
+      ...(changed ? { detailPending: true } : {}),
+    };
+  });
 }
 
 export function ReviewWorkspace({
@@ -47,6 +129,7 @@ export function ReviewWorkspace({
   initialFilter = "all",
   showQuestionnaire = false,
   questionnaireNames = {},
+  liveQuestionnaireId,
 }: {
   initialQuestions: Question[];
   threshold: number;
@@ -54,8 +137,15 @@ export function ReviewWorkspace({
   initialFilter?: Filter;
   showQuestionnaire?: boolean;
   questionnaireNames?: Record<string, string>;
+  /** Follow this questionnaire's event stream (live API only). */
+  liveQuestionnaireId?: string;
 }) {
+  const router = useRouter();
   const [questions, setQuestions] = useState(initialQuestions);
+  useQuestionnaireEvents(liveQuestionnaireId, (event) => {
+    if ((REFRESH_EVENTS as readonly string[]).includes(event.type)) router.refresh();
+    else setQuestions((prev) => applyEvent(prev, event));
+  });
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -79,7 +169,10 @@ export function ReviewWorkspace({
 
   const selected = questions.find((q) => q.id === selectedId) ?? visible[0] ?? null;
 
-  const onUpdated = (updated: Question) => setQuestions((prev) => prev.map((q) => (q.id === updated.id ? updated : q)));
+  const onUpdated = useCallback(
+    (updated: Question) => setQuestions((prev) => prev.map((q) => (q.id === updated.id ? updated : q))),
+    [],
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -204,8 +297,24 @@ function AnswerAndSource({
   const [answer, setAnswer] = useState(question.answer ?? "");
   const [note, setNote] = useState("");
 
+  const detail = useQuery({
+    queryKey: ["answers", question.id, question.answerVersion],
+    queryFn: () => fetchAnswers(question.id),
+    enabled: question.detailPending === true,
+    staleTime: 30_000,
+  });
+  useEffect(() => {
+    if (detail.data && question.detailPending) {
+      const merged = withAnswerDetail(question, detail.data);
+      onUpdated(merged);
+      setActiveCitation(merged.citations[0]?.id ?? null);
+      setShortValue(merged.shortValue ?? "");
+      setAnswer(merged.answer ?? "");
+    }
+  }, [detail.data, question, onUpdated]);
+
   const mutation = useMutation({
-    mutationFn: (action: ReviewAction) => postReview(question.id, action),
+    mutationFn: (action: ReviewAction) => postReview(question, action),
     onSuccess: (updated) => {
       setMode("view");
       onUpdated(updated);
@@ -213,6 +322,7 @@ function AnswerAndSource({
   });
 
   const inFlight = !REVIEWABLE.includes(question.status);
+  const unanswered = UNANSWERED.includes(question.status);
   const citation = question.citations.find((c) => c.id === activeCitation) ?? null;
 
   return (
@@ -220,7 +330,8 @@ function AnswerAndSource({
       <article aria-labelledby="answer-title" className="flex flex-col gap-5 border border-line bg-canvas p-6">
         <header className="flex flex-col gap-2">
           <p className="eyebrow">
-            {question.section} · <span className="font-mono normal-case">{question.ref}</span>
+            {question.section ? `${question.section} · ` : ""}
+            <span className="font-mono normal-case">{question.ref}</span>
           </p>
           <h2 id="answer-title" className="text-xl leading-snug text-ink-950">
             {question.text}
@@ -263,6 +374,7 @@ function AnswerAndSource({
                   onChange={(e) => setShortValue(e.target.value)}
                   className="h-10 w-48 rounded-sm border border-line bg-canvas px-3 text-sm focus:border-ink-400 focus:outline-none"
                 >
+                  <option value="">Choose…</option>
                   {question.answerFormat.allowedValues.map((v) => (
                     <option key={v}>{v}</option>
                   ))}
@@ -276,7 +388,10 @@ function AnswerAndSource({
               <Textarea id="answer-text" rows={6} value={answer} onChange={(e) => setAnswer(e.target.value)} />
             </div>
             <div className="flex gap-2">
-              <Button type="submit" disabled={mutation.isPending || !answer.trim() || !shortValue}>
+              <Button
+                type="submit"
+                disabled={mutation.isPending || !answer.trim() || (!!question.answerFormat.allowedValues && !shortValue)}
+              >
                 <Check aria-hidden="true" /> Save &amp; approve
               </Button>
               <Button type="button" variant="ghost" onClick={() => setMode("view")}>
@@ -295,7 +410,12 @@ function AnswerAndSource({
                 </Badge>
               ) : null}
             </div>
-            <p className="text-[0.9375rem] leading-relaxed text-ink-800">{question.answer ?? "No answer drafted."}</p>
+            <p className="text-[0.9375rem] leading-relaxed text-ink-800">
+              {question.answer ?? (question.status === "failed" ? "Drafting failed." : "No answer drafted.")}
+            </p>
+            {question.error ? <p className="text-sm text-danger-700">{question.error}</p> : null}
+            {question.detailPending && detail.isFetching ? <p className="text-xs text-ink-500">Loading sources…</p> : null}
+            {detail.isError ? <p className="text-xs text-danger-700">{detail.error.message}</p> : null}
           </div>
         )}
 
@@ -334,13 +454,13 @@ function AnswerAndSource({
             className="flex flex-col gap-3 border-t border-line pt-5"
             onSubmit={(e) => {
               e.preventDefault();
-              mutation.mutate({ type: "reject", note: note.trim() || undefined });
+              mutation.mutate({ type: "reject", note: note.trim() });
             }}
           >
             <Label htmlFor="reject-note">Why is this answer wrong? The note is sent back to the drafter.</Label>
             <Textarea id="reject-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
             <div className="flex gap-2">
-              <Button type="submit" variant="danger" disabled={mutation.isPending}>
+              <Button type="submit" variant="danger" disabled={mutation.isPending || !note.trim()}>
                 <X aria-hidden="true" /> Reject answer
               </Button>
               <Button type="button" variant="ghost" onClick={() => setMode("view")}>
@@ -352,18 +472,33 @@ function AnswerAndSource({
 
         {canReview && !inFlight && mode === "view" ? (
           <footer className="flex flex-wrap items-center gap-2 border-t border-line pt-5">
-            <Button
-              onClick={() => mutation.mutate({ type: "approve" })}
-              disabled={mutation.isPending || question.status === "approved" || question.flags.includes("insufficient_evidence")}
-            >
-              <Check aria-hidden="true" /> {question.status === "approved" ? "Approved" : "Approve"}
+            {!unanswered ? (
+              <Button
+                onClick={() => mutation.mutate({ type: "approve" })}
+                disabled={
+                  mutation.isPending ||
+                  question.status === "approved" ||
+                  question.status === "skipped" ||
+                  question.status === "rejected" ||
+                  question.flags.includes("insufficient_evidence")
+                }
+              >
+                <Check aria-hidden="true" /> {question.status === "approved" ? "Approved" : "Approve"}
+              </Button>
+            ) : null}
+            <Button variant={unanswered ? "primary" : "secondary"} onClick={() => setMode("edit")} disabled={mutation.isPending}>
+              <Pencil aria-hidden="true" /> {unanswered ? "Write answer" : "Edit"}
             </Button>
-            <Button variant="secondary" onClick={() => setMode("edit")} disabled={mutation.isPending}>
-              <Pencil aria-hidden="true" /> Edit
-            </Button>
-            <Button variant="subtle" onClick={() => setMode("reject")} disabled={mutation.isPending}>
-              <X aria-hidden="true" /> Reject
-            </Button>
+            {!unanswered && question.status !== "rejected" && question.status !== "skipped" ? (
+              <Button variant="subtle" onClick={() => setMode("reject")} disabled={mutation.isPending}>
+                <X aria-hidden="true" /> Reject
+              </Button>
+            ) : null}
+            {question.status !== "skipped" && question.status !== "approved" ? (
+              <Button variant="ghost" onClick={() => mutation.mutate({ type: "skip" })} disabled={mutation.isPending}>
+                <SkipForward aria-hidden="true" /> Skip
+              </Button>
+            ) : null}
             {question.flags.includes("insufficient_evidence") ? (
               <p className="text-xs text-ink-500">Approval is disabled until an answer is written or a source is added.</p>
             ) : null}
@@ -435,7 +570,22 @@ function ConfidenceBreakdownView({ question, threshold }: { question: Question; 
   );
 }
 
+async function fetchContext(chunkId: string): Promise<string> {
+  const res = await fetch(`/api/v1/chunks/${encodeURIComponent(chunkId)}`, { cache: "no-store" });
+  if (res.status === 403 || res.status === 404) return "";
+  if (!res.ok) throw new Error(await problemMessage(res, "Could not load the passage"));
+  return ((await res.json()) as ChunkWire).text;
+}
+
 function SourcePane({ citation }: { citation: Citation | null }) {
+  const chunkId = citation && !citation.context ? (citation.chunkId ?? null) : null;
+  const loaded = useQuery({
+    queryKey: ["chunk", chunkId],
+    queryFn: () => fetchContext(chunkId as string),
+    enabled: chunkId !== null,
+    staleTime: 300_000,
+  });
+  const context = citation?.context || loaded.data || citation?.quote || "";
   return (
     <aside aria-label="Source" className="flex flex-col border border-line bg-surface-warm xl:max-h-[calc(100dvh-15rem)] xl:overflow-y-auto">
       <div className="flex items-center gap-2 border-b border-line px-5 py-3">
@@ -449,8 +599,11 @@ function SourcePane({ citation }: { citation: Citation | null }) {
             <p className="font-mono text-xs text-ink-500">{citation.locator}</p>
           </div>
           <blockquote className="border-l-[3px] border-ember-600 bg-canvas p-4 font-serif text-[0.9375rem] leading-relaxed text-ink-800">
-            <HighlightedContext context={citation.context} quote={citation.quote} />
+            <HighlightedContext context={context} quote={citation.quote} />
           </blockquote>
+          {chunkId && loaded.data === "" ? (
+            <p className="text-xs text-ink-500">You cannot open this source: it is restricted to other groups.</p>
+          ) : null}
           <p className="flex items-center gap-1.5 text-xs text-ink-500">
             {citation.verified ? (
               <>

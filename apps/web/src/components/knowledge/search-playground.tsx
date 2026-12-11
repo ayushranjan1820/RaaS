@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CalendarX2, Loader2, Search, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CalendarX2, CheckCircle2, Loader2, Search, ShieldAlert, Sparkles } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { ClassificationBadge } from "@/components/domain/status";
 import { Badge } from "@/components/ui/badge";
@@ -60,6 +60,83 @@ function PassageFlags({ passage }: { passage: Passage }) {
   );
 }
 
+/** Response of POST /answer-preview (apps/api/src/raas_api/routers/answers.py). */
+interface AnswerPreviewWire {
+  question: string;
+  short_value: string | null;
+  answer: string;
+  insufficient_evidence: boolean;
+  assumptions: string[];
+  flags: string[];
+  citations: {
+    ref: string;
+    chunk_id: string | null;
+    document_title: string | null;
+    locator: string | null;
+    quote: string;
+    valid: boolean;
+    reason: string;
+  }[];
+  usage: { provider: string; model: string; fell_back: boolean; cost_usd: string };
+  took_ms: number;
+}
+
+function DraftAnswer({ draft }: { draft: AnswerPreviewWire }) {
+  return (
+    <section aria-label="Drafted answer" className="flex flex-col gap-4 border border-line bg-canvas p-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="font-sans text-xs font-semibold tracking-[0.08em] text-ink-500 uppercase">Drafted answer</h2>
+        {draft.insufficient_evidence ? (
+          <Badge tone="warning">
+            <AlertTriangle aria-hidden="true" className="size-3.5" /> Insufficient evidence: the draft abstains
+          </Badge>
+        ) : null}
+        {draft.flags
+          .filter((f) => f !== "insufficient_evidence")
+          .map((f) => (
+            <Badge key={f} tone="outline">
+              {f.replaceAll("_", " ")}
+            </Badge>
+          ))}
+      </div>
+      <p className="text-[0.9375rem] leading-relaxed text-ink-800">
+        {draft.short_value ? <span className="mr-2 font-semibold text-ink-950">{draft.short_value}.</span> : null}
+        {draft.answer}
+      </p>
+      {draft.citations.length ? (
+        <ol className="flex flex-col gap-2">
+          {draft.citations.map((c, i) => (
+            <li key={`${c.ref}-${i}`} className="flex flex-col gap-1 border-l-[3px] border-ember-600 bg-surface-warm px-3 py-2 text-sm">
+              <span className="flex flex-wrap items-center gap-2 text-xs text-ink-500">
+                <span className="font-mono">[{c.ref}]</span>
+                <span className="font-semibold text-ink-800">{c.document_title ?? "Unknown source"}</span>
+                {c.locator ? <span className="font-mono">{c.locator}</span> : null}
+                {c.valid ? (
+                  <span className="flex items-center gap-1 text-success-700">
+                    <CheckCircle2 aria-hidden="true" className="size-3.5" /> verified
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1 text-warning-800">
+                    <AlertTriangle aria-hidden="true" className="size-3.5" /> {c.reason.replaceAll("_", " ")}
+                  </span>
+                )}
+              </span>
+              <q className="font-serif text-ink-800">{c.quote}</q>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {draft.assumptions.length ? (
+        <p className="text-xs text-ink-500">Assumptions: {draft.assumptions.join(" · ")}</p>
+      ) : null}
+      <p className="text-xs text-ink-500">
+        {draft.usage.model}
+        {draft.usage.fell_back ? " (fallback)" : ""} · ${Number.parseFloat(draft.usage.cost_usd).toFixed(4)} · {draft.took_ms} ms
+      </p>
+    </section>
+  );
+}
+
 /**
  * Retrieval playground: runs POST /search exactly as the agent will (hybrid + rerank + server-side
  * access scope) and opens each hit through GET /chunks/{id}, the endpoint citations resolve through.
@@ -74,6 +151,32 @@ export function SearchPlayground() {
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<SearchResponse | null>(null);
   const [selected, setSelected] = useState<SearchHit | null>(null);
+  const [draft, setDraft] = useState<AnswerPreviewWire | null>(null);
+  const [drafting, setDrafting] = useState(false);
+
+  async function draftAnswer() {
+    const text = query.trim();
+    if (text.length < 3) return setError("Enter a question to draft an answer for.");
+    setDrafting(true);
+    setError(null);
+    setDraft(null);
+    try {
+      const res = await fetch("/api/v1/answer-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: text, external, max_classification: maxClassification || null }),
+      });
+      if (!res.ok) {
+        setError(await problemMessage(res, `Drafting failed (${res.status}).`));
+        return;
+      }
+      setDraft((await res.json()) as AnswerPreviewWire);
+    } catch {
+      setError("Drafting failed: the server could not be reached.");
+    } finally {
+      setDrafting(false);
+    }
+  }
 
   async function run(q: string) {
     const text = q.trim();
@@ -121,6 +224,10 @@ export function SearchPlayground() {
             <Button type="submit" disabled={busy} className="shrink-0">
               {busy ? <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Search aria-hidden="true" />}
               Search
+            </Button>
+            <Button type="button" variant="secondary" disabled={drafting} className="shrink-0" onClick={() => void draftAnswer()}>
+              {drafting ? <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Sparkles aria-hidden="true" />}
+              Draft answer
             </Button>
           </div>
         </div>
@@ -184,6 +291,8 @@ export function SearchPlayground() {
           <AlertTriangle aria-hidden="true" className="size-4" /> {error}
         </p>
       ) : null}
+
+      {draft ? <DraftAnswer draft={draft} /> : null}
 
       <p role="status" aria-live="polite" className="text-sm text-ink-600">
         {response

@@ -19,6 +19,17 @@ import type {
   WorkspaceGroup,
   WorkspaceSettings,
 } from "./types";
+import {
+  type LibraryPageWire,
+  type QuestionnaireWire,
+  type QuestionWire,
+  type ReviewTaskWire,
+  type StructureOutWire,
+  taskToQuestion,
+  toLibraryAnswer,
+  toQuestion,
+  toQuestionnaire,
+} from "./questionnaire-wire";
 import { type DocumentPageWire, type GroupWire, toGroup, toKnowledgeDocument } from "./wire";
 
 /** Upper bound on documents the library page loads (pages of 100 from the cursor API). */
@@ -28,6 +39,8 @@ export const apiMode = (): "mock" | "live" => (process.env.RAAS_API_MODE === "li
 
 /** Live mode only for resources the API already serves (see live-resources.ts). */
 const liveFor = (resource: string): boolean => apiMode() === "live" && isLiveResource(resource);
+
+class ApiNotFound extends Error {}
 
 async function live<T>(path: string): Promise<T> {
   const base = process.env.RAAS_API_BASE_URL ?? "http://localhost:8000";
@@ -39,6 +52,7 @@ async function live<T>(path: string): Promise<T> {
     },
     cache: "no-store",
   });
+  if (res.status === 404) throw new ApiNotFound(path);
   if (!res.ok) throw new Error(`API ${path} failed: ${res.status}`);
   return (await res.json()) as T;
 }
@@ -56,6 +70,15 @@ async function liveDocuments(): Promise<KnowledgeDocument[]> {
   return items;
 }
 
+async function orNull<T>(p: Promise<T>): Promise<T | null> {
+  try {
+    return await p;
+  } catch (err) {
+    if (err instanceof ApiNotFound) return null;
+    throw err;
+  }
+}
+
 async function mockDocuments(): Promise<KnowledgeDocument[]> {
   const session = await getSession();
   return session ? mockKnowledge.list(session.user).map(toKnowledgeDocument) : [];
@@ -67,18 +90,38 @@ export const api = {
   documents: (): Promise<KnowledgeDocument[]> => (liveFor("documents") ? liveDocuments() : mockDocuments()),
   groups: async (): Promise<WorkspaceGroup[]> =>
     (liveFor("groups") ? await live<GroupWire[]>("/groups") : mockKnowledge.groups()).map(toGroup),
-  library: (): Promise<LibraryAnswer[]> =>
-    liveFor("library") ? live("/library/answers") : Promise.resolve(mockDb.library()),
-  questionnaires: (): Promise<Questionnaire[]> =>
-    liveFor("questionnaires") ? live("/questionnaires") : Promise.resolve(mockDb.questionnaires()),
-  questionnaire: (id: string): Promise<Questionnaire | null> =>
-    liveFor("questionnaires") ? live(`/questionnaires/${id}`) : Promise.resolve(mockDb.questionnaire(id)),
-  questions: (questionnaireId: string): Promise<Question[]> =>
+  library: async (q?: string): Promise<LibraryAnswer[]> =>
+    liveFor("library")
+      ? (await live<LibraryPageWire>(`/library/answers?limit=200${q ? `&q=${encodeURIComponent(q)}` : ""}`)).items.map(
+          toLibraryAnswer,
+        )
+      : mockDb.library(),
+  questionnaires: async (): Promise<Questionnaire[]> =>
     liveFor("questionnaires")
-      ? live(`/questionnaires/${questionnaireId}/questions`)
-      : Promise.resolve(mockDb.questions(questionnaireId)),
-  reviewQueue: (): Promise<Question[]> =>
-    liveFor("review-queue") ? live("/review-queue") : Promise.resolve(mockDb.reviewQueue()),
+      ? (await live<QuestionnaireWire[]>("/questionnaires")).map(toQuestionnaire)
+      : mockDb.questionnaires(),
+  /** The raw API record (live mode only): status, template and filename drive the run controls. */
+  questionnaireWire: (id: string): Promise<QuestionnaireWire | null> =>
+    liveFor("questionnaires") ? orNull(live(`/questionnaires/${encodeURIComponent(id)}`)) : Promise.resolve(null),
+  questionnaire: async (id: string): Promise<Questionnaire | null> => {
+    if (!liveFor("questionnaires")) return mockDb.questionnaire(id);
+    const w = await orNull(live<QuestionnaireWire>(`/questionnaires/${encodeURIComponent(id)}`));
+    return w ? toQuestionnaire(w) : null;
+  },
+  questions: async (questionnaireId: string): Promise<Question[]> =>
+    liveFor("questionnaires")
+      ? (await live<QuestionWire[]>(`/questionnaires/${encodeURIComponent(questionnaireId)}/questions`)).map((w) =>
+          toQuestion(w, questionnaireId),
+        )
+      : mockDb.questions(questionnaireId),
+  structure: (questionnaireId: string): Promise<StructureOutWire | null> =>
+    liveFor("questionnaires")
+      ? orNull(live(`/questionnaires/${encodeURIComponent(questionnaireId)}/structure`))
+      : Promise.resolve(null),
+  reviewQueue: async (): Promise<Question[]> =>
+    liveFor("review-tasks")
+      ? (await live<ReviewTaskWire[]>("/review-tasks")).map(taskToQuestion)
+      : mockDb.reviewQueue(),
   connectors: (): Promise<Connector[]> =>
     liveFor("connectors") ? live("/connectors") : Promise.resolve(mockDb.connectors()),
   settings: (): Promise<WorkspaceSettings> =>

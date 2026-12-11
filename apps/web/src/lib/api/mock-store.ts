@@ -27,22 +27,33 @@ export const mockDb = {
   /** Apply a reviewer action. Returns the updated question, or null if not found / invalid transition. */
   review(
     questionId: string,
-    action: { type: "approve" } | { type: "reject"; note?: string } | { type: "edit"; shortValue: string; answer: string },
+    action: {
+      action: "approve" | "edit" | "reject" | "skip";
+      expected_version: number;
+      note?: string;
+      short_value?: string;
+      answer_text?: string;
+    },
   ): Question | null {
     const question = store().questions.find((q) => q.id === questionId);
     if (!question) return null;
     const reviewable: QuestionStatus[] = ["ready", "needs_review", "approved", "rejected"];
     if (!reviewable.includes(question.status)) return null;
+    const version = question.answerVersion ?? 1;
+    if (action.expected_version !== version) return null;
 
-    if (action.type === "approve") {
+    if (action.action === "approve") {
       question.status = "approved";
-    } else if (action.type === "reject") {
+    } else if (action.action === "reject") {
       question.status = "rejected";
       question.reviewNote = action.note ?? question.reviewNote;
+    } else if (action.action === "skip") {
+      question.status = "skipped";
     } else {
-      question.shortValue = action.shortValue;
-      question.answer = action.answer;
+      question.shortValue = action.short_value ?? question.shortValue;
+      question.answer = action.answer_text ?? question.answer;
       question.status = "approved";
+      question.answerVersion = version + 1;
     }
     return question;
   },
