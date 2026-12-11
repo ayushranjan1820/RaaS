@@ -6,6 +6,9 @@ requires-python = ">=3.15,<3.16"
 dependencies = [
     "pypdfium2>=4.30",
     "python-docx>=1.1",
+    "openpyxl>=3.1.5",
+    # openpyxl parses XML through defusedxml when it is installed (no entity expansion).
+    "defusedxml>=0.7.1",
     "raas-core",
 ]
 

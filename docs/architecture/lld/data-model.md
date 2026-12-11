@@ -49,11 +49,19 @@ CREATE POLICY ops_access ON x TO raas_ops USING (true) WITH CHECK (true);
 | | `document_acl` | document_id, group_id |
 | | `chunks` | document_id, doc_version, ordinal, kind (`text`/`table`/`control_row`), text, heading_path, page_start/end, bboxes, control_id, tsc_refs[], exception_noted, token_count, qdrant_point_id |
 | Library (P1) | `library_answers` | question, short_value, answer_text, topics, frameworks, classification (max of sources), acl_groups (intersection of sources), source_chunk_versions[], citations, approved_by/at, valid_until, status, version |
-| Questionnaires (P2) | `questionnaires` | customer, deal_ref, due_date, disclosure_level, framework_hint, source_blob_uri, format, structure, status |
-| | `questions` | questionnaire_id, ordinal, locator, section_path, text, answer_format, topic, cluster_id, status, assignee_id, confidence |
-| | `answers` | question_id, version, short_value, text, citations, evidence, confidence, confidence_breakdown, model_refs, state, reviewer_id |
-| | `review_tasks` | unique (question_id, answer_version), assignee, channel, slack_ts, status, due_at |
-| | `runs`, `exports`, `answer_provenance` | run status and totals; export URIs; prompt and model digests, retrieval set, judge output |
+| Questionnaires (P2) | `questionnaires` | name, customer, deal_ref, due_date, disclosure_level (0–2), format (`xlsx`/`csv`), filename, mime, size_bytes, sha256, blob_key, status, template, structure jsonb, structure_confirmed, question_count, error, meta |
+| | `questions` | questionnaire_id, ordinal, ref, section, text, locator jsonb (sheet, row, question/answer/narrative cells), answer_format jsonb, topic, cluster_id, status, assignee_id, confidence, answer_version, attempts |
+| | `answers` | question_id, version, source, short_value, answer_text, citations, evidence, assumptions[], flags[], insufficient_evidence, confidence, breakdown, provenance, run_id, created_by |
+| | `review_tasks` | unique (question_id, answer_version), group_name, assignee_id, reason[], status, resolution, note, resolved_by/at |
+| | `runs` | questionnaire_id, status, total, completed, failed, budget_usd, estimate_usd, policy, graph_version, finished_at |
+| | `run_events` | bigint id (SSE cursor), questionnaire_id, run_id, type, payload; app role may only SELECT/INSERT |
+| | `exports` (P2.5) | export URIs and digests |
+
+**Questionnaire statuses:** `uploaded → analyzing → mapping_review → ready → running → in_review → completed → exported`, with `failed` reachable from analysis. The mapping can change only in `mapping_review` or `ready`. Confirming it replaces the questions.
+
+**Question statuses:** `pending`, `queued`, `drafting`, `ready`, `needs_review`, `approved`, `rejected`, `skipped`, `failed`.
+
+**Blob layout:** `tenants/{t}/questionnaires/{id}/original.{xlsx|csv}` and `grid.json.gz`, the normalised grid the file-worker produces. The API only reads the grid.
 | Integrations (P3) | `connectors` | type, scopes, config, credential_ciphertext, key_version |
 | | `tool_calls` | run_id, question_id, connector, tool, args_redacted, result_digest, status, latency_ms |
 

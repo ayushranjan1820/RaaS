@@ -30,7 +30,11 @@ class Queue(StrEnum):
 
 app = App(
     connector=PsycopgConnector(conninfo=get_settings().psycopg_conninfo),
-    import_paths=["raas_worker.tasks", "raas_worker.ingest.tasks"],
+    import_paths=[
+        "raas_worker.tasks",
+        "raas_worker.ingest.tasks",
+        "raas_worker.questionnaires.tasks",
+    ],
 )
 
 

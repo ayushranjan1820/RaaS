@@ -4,9 +4,9 @@
 
 | Queue | Worker deployment | Tasks |
 |---|---|---|
-| `ingest` | file-worker | scan, parse, chunk, embed, upsert |
+| `ingest` | file-worker | scan, parse, chunk, embed, upsert; `questionnaire.analyze` |
 | `export` | file-worker | XLSX OOXML patch, DOCX write, evidence pack |
-| `agent` | agent-worker | analyze_structure, prepare_run, answer_question, consistency_check, resume_question |
+| `agent` | agent-worker | prepare_run, answer_question, consistency_check, resume_question |
 | `maintenance` | agent-worker (periodic) | watchdog, stale-answer scan, library re-validation (Batches API), retention purge |
 
 **How jobs are run safely:**
@@ -15,8 +15,33 @@
 - **Crash recovery.** Worker heartbeats plus stalled-job retry pick up work from crashed pods.
 - **Scaling.** KEDA's `postgresql` scaler scales workers on `procrastinate_jobs WHERE status='todo'`, per queue.
 
+## Questionnaire intake (implemented in P2.2)
+1. **Upload.** `POST /api/v1/questionnaires` accepts `.xlsx` (zip magic) or UTF-8 `.csv`, at most `RAAS_MAX_QUESTIONNAIRE_BYTES` (20 MB). `.xlsm` is refused. In one transaction it stores the original in Blob, inserts the row, writes the audit event and an `uploaded` run event, and enqueues `questionnaire.analyze` (`queueing_lock=analyze:{id}`). If that transaction fails, the blob is removed.
+2. **`questionnaire.analyze`** runs on the `ingest` queue, in the hardened file-worker, because the file is untrusted:
+   - Malware scan.
+   - Parse into the normalised **grid**: cell text, sheets with a hidden flag, and list data-validations resolved from inline lists, ranges or defined names.
+     - XLSX is checked first: zip size, member count, compression ratio, and no `vbaProject.bin`.
+     - openpyxl then reads it with defusedxml, `data_only` (formulas never evaluated), and no VBA or links.
+     - Rows, columns and cell length are capped.
+   - The grid is stored as `grid.json.gz`.
+   - **`detect`** proposes a mapping:
+     - Header-role classification over the first 30 rows.
+     - The CAIQ v4 fingerprint gives confidence 0.95.
+     - Without an answer column, the next empty column is proposed.
+     - A Yes/No header without a dropdown is assumed to mean Yes/No/N/A.
+     - A headerless fallback picks the most question-like column.
+   - Status becomes `mapping_review`.
+   - A deterministic failure (malware, corrupt or unsafe file) marks the questionnaire `failed` without a retry. Other errors retry up to 8 times.
+3. **Confirm.** `GET …/structure` returns the proposal and a preview of every sheet. `PUT …/structure` validates the mapping (distinct columns, an answer and/or narrative column), runs **`extract`**, replaces the questions and sets `ready`. `extract` handles:
+   - section headings
+   - refs from the ID column, or `Sheet!B12`, de-duplicated
+   - the per-row answer format from the cell's dropdown (`yes_no` or `enum`), falling back to the mapping's `allowed_values`, else free text
+   - at most 5,000 questions
+
+   The user always confirms. Detection only proposes. Unknown layouts are handed to workbook-agent in Phase 4.
+
 ## Run orchestration
-1. **`analyze_structure`.** Known-template fingerprint (CAIQ v4, HECVAT, SIG-like) → deterministic parser. Otherwise → workbook-agent `/v1/analyze` (Phase 4). Manual column mapping is always available. The user confirms the mapping.
+1. **Structure** (above): a deterministic parser for known templates, workbook-agent `/v1/analyze` for unknown layouts (Phase 4), and manual mapping always available.
 2. **`prepare_run`.**
    - Create the questions.
    - Dedupe-cluster on answer format + section + embedding similarity.

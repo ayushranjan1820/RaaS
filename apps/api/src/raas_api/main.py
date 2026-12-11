@@ -9,7 +9,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from raas_api import problems
-from raas_api.routers import answers, documents, health, search, workspace
+from raas_api.routers import (
+    answers,
+    documents,
+    health,
+    questionnaires,
+    search,
+    workspace,
+)
 from raas_core import __version__, db, embeddings, storage
 from raas_core.llm import client as llm
 from raas_core.retrieval import rerank, vectorstore
@@ -57,6 +64,7 @@ def create_app() -> FastAPI:
     app.include_router(documents.router)
     app.include_router(search.router)
     app.include_router(answers.router)
+    app.include_router(questionnaires.router)
     return app
 
 

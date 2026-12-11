@@ -1,6 +1,6 @@
 """
-SQLAlchemy models: tenancy + governance (Phase 0) and knowledge (Phase 1). Later phases
-add library, questionnaire and integration tables. Every tenant-scoped table carries
+SQLAlchemy models: tenancy + governance (Phase 0), knowledge (Phase 1) and questionnaires
+(Phase 2). Later phases add library and integration tables. Every tenant-scoped table carries
 `tenant_id` and an RLS policy (see migrations); `users` is global because one person can
 belong to several tenants.
 """
@@ -331,6 +331,255 @@ class Chunk(Base):
     text: Mapped[str] = mapped_column(Text, nullable=False)
 
 
+QUESTIONNAIRE_FORMATS = ("xlsx", "csv")
+# uploaded -> analyzing -> mapping_review -> ready -> running -> in_review -> completed -> exported
+QUESTIONNAIRE_STATUSES = (
+    "uploaded",
+    "analyzing",
+    "mapping_review",
+    "ready",
+    "running",
+    "in_review",
+    "completed",
+    "exported",
+    "failed",
+)
+QUESTION_STATUSES = (
+    "pending",
+    "queued",
+    "drafting",
+    "ready",
+    "needs_review",
+    "approved",
+    "rejected",
+    "skipped",
+    "failed",
+)
+ANSWER_SOURCES = ("draft", "library", "human")
+RUN_STATUSES = ("running", "completed", "cancelled", "failed")
+REVIEW_STATUSES = ("open", "resolved", "superseded")
+
+
+class Questionnaire(Base):
+    """A customer questionnaire file and how its questions map onto it."""
+
+    __tablename__ = "questionnaires"
+    __table_args__ = (
+        CheckConstraint(f"format IN {_in(QUESTIONNAIRE_FORMATS)}", name="format_valid"),
+        CheckConstraint(f"status IN {_in(QUESTIONNAIRE_STATUSES)}", name="status_valid"),
+        CheckConstraint("disclosure_level BETWEEN 0 AND 2", name="disclosure_valid"),
+        Index("ix_questionnaires_tenant_created", "tenant_id", "created_at", "id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    name: Mapped[str] = mapped_column(String(300), nullable=False)
+    customer: Mapped[str] = mapped_column(String(200), nullable=False)
+    deal_ref: Mapped[str | None] = mapped_column(String(100))
+    due_date: Mapped[date | None] = mapped_column(Date)
+    # A run may only draw on documents at or below this level (public/nda/internal).
+    disclosure_level: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    format: Mapped[str] = mapped_column(String(8), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime: Mapped[str] = mapped_column(String(127), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    blob_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="uploaded")
+    template: Mapped[str | None] = mapped_column(String(32))
+    # Detected (worker) and confirmed (user) mapping; see raas_core.questionnaires.structure.
+    structure: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    structure_confirmed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+    question_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error: Mapped[str | None] = mapped_column(String(500))
+    meta: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class Question(Base):
+    __tablename__ = "questions"
+    __table_args__ = (
+        UniqueConstraint("questionnaire_id", "ordinal", name="uq_questions_questionnaire_ordinal"),
+        CheckConstraint(f"status IN {_in(QUESTION_STATUSES)}", name="status_valid"),
+        Index("ix_questions_tenant_questionnaire", "tenant_id", "questionnaire_id", "ordinal"),
+        Index("ix_questions_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    questionnaire_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questionnaires.id", ondelete="CASCADE"), nullable=False
+    )
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    ref: Mapped[str] = mapped_column(String(100), nullable=False)
+    section: Mapped[str | None] = mapped_column(String(300))
+    # {sheet, row, question_cell, answer_cell, narrative_cell}: where the export writes.
+    locator: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    answer_format: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    topic: Mapped[str | None] = mapped_column(String(100))
+    # Questions in one cluster share an answer (dedupe); the first ordinal is the leader.
+    cluster_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    assignee_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    confidence: Mapped[float | None] = mapped_column(Numeric(5, 4))
+    answer_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+    # Declared last: the attribute name would shadow sqlalchemy.text() for later columns.
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class Answer(Base):
+    """One immutable version of a question's answer (drafted, reused or edited by a human)."""
+
+    __tablename__ = "answers"
+    __table_args__ = (
+        UniqueConstraint("question_id", "version", name="uq_answers_question_version"),
+        CheckConstraint(f"source IN {_in(ANSWER_SOURCES)}", name="source_valid"),
+        Index("ix_answers_tenant_question", "tenant_id", "question_id", "version"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questions.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    short_value: Mapped[str | None] = mapped_column(String(200))
+    answer_text: Mapped[str] = mapped_column(Text, nullable=False)
+    # [{chunk_id, document_id, document_title, doc_version, locator, quote, valid, reason, span}]
+    citations: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    evidence: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    assumptions: Mapped[list[str]] = mapped_column(
+        ARRAY(String), nullable=False, server_default=text("'{}'")
+    )
+    flags: Mapped[list[str]] = mapped_column(
+        ARRAY(String), nullable=False, server_default=text("'{}'")
+    )
+    insufficient_evidence: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+    confidence: Mapped[float | None] = mapped_column(Numeric(5, 4))
+    breakdown: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    # Provenance: models, retrieval set, judge verdict, costs (no prompt text).
+    provenance: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+
+class Run(Base):
+    """One autonomous drafting pass over a questionnaire."""
+
+    __tablename__ = "runs"
+    __table_args__ = (
+        CheckConstraint(f"status IN {_in(RUN_STATUSES)}", name="status_valid"),
+        Index("ix_runs_tenant_questionnaire", "tenant_id", "questionnaire_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    questionnaire_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questionnaires.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="running")
+    total: Mapped[int] = mapped_column(Integer, nullable=False)
+    completed: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    failed: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    budget_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    estimate_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    policy: Mapped[str] = mapped_column(String(32), nullable=False)
+    graph_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    error: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReviewTask(Base):
+    """A routed answer awaiting a human; one per (question, answer version)."""
+
+    __tablename__ = "review_tasks"
+    __table_args__ = (
+        UniqueConstraint("question_id", "answer_version", name="uq_review_tasks_question_version"),
+        CheckConstraint(f"status IN {_in(REVIEW_STATUSES)}", name="status_valid"),
+        Index("ix_review_tasks_tenant_status", "tenant_id", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questions.id", ondelete="CASCADE"), nullable=False
+    )
+    answer_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    group_name: Mapped[str | None] = mapped_column(String(100))
+    assignee_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reason: Mapped[list[str]] = mapped_column(
+        ARRAY(String), nullable=False, server_default=text("'{}'")
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="open")
+    resolution: Mapped[str | None] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(String(2000))
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RunEvent(Base):
+    """Append-only progress feed of a questionnaire; ids double as SSE `Last-Event-ID`s."""
+
+    __tablename__ = "run_events"
+    __table_args__ = (Index("ix_run_events_questionnaire_id", "questionnaire_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    questionnaire_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questionnaires.id", ondelete="CASCADE"), nullable=False
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+
 # Tables protected by RLS and the column holding the tenant id.
 RLS_TABLES: dict[str, str] = {
     "tenants": "id",
@@ -344,4 +593,10 @@ RLS_TABLES: dict[str, str] = {
     "documents": "tenant_id",
     "document_acl": "tenant_id",
     "chunks": "tenant_id",
+    "questionnaires": "tenant_id",
+    "questions": "tenant_id",
+    "answers": "tenant_id",
+    "runs": "tenant_id",
+    "review_tasks": "tenant_id",
+    "run_events": "tenant_id",
 }

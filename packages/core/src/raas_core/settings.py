@@ -94,8 +94,9 @@ class Settings(BaseSettings):
     blob_connection_string: SecretStr | None = None
     blob_local_root: str = ".data/blobs"
 
-    # Upload limits (documents). Questionnaire limits arrive with Phase 2.
+    # Upload limits.
     max_upload_bytes: int = 100 * 1024 * 1024
+    max_questionnaire_bytes: int = 20 * 1024 * 1024
 
     @model_validator(mode="after")
     def _guard_dev_auth(self) -> Settings:

@@ -52,6 +52,14 @@ def document_prefix(tenant_id: uuid.UUID, document_id: uuid.UUID) -> str:
     return f"tenants/{tenant_id}/documents/{document_id}/"
 
 
+def questionnaire_key(tenant_id: uuid.UUID, questionnaire_id: uuid.UUID, name: str) -> str:
+    return f"tenants/{tenant_id}/questionnaires/{questionnaire_id}/{name}"
+
+
+def questionnaire_prefix(tenant_id: uuid.UUID, questionnaire_id: uuid.UUID) -> str:
+    return f"tenants/{tenant_id}/questionnaires/{questionnaire_id}/"
+
+
 def _check_key(key: str) -> str:
     if not _KEY.fullmatch(key) or ".." in key.split("/"):
         raise ValueError(f"invalid blob key: {key!r}")
