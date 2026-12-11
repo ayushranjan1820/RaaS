@@ -23,7 +23,7 @@ export default async function ReviewPage() {
         title="Review queue"
         description="Answers below the confidence threshold, flagged conflicts and gaps — routed to you and your topics."
       />
-      <DemoNote>Demo workspace: sample review items from Meridian Bank. Dashboard totals cover all questionnaires.</DemoNote>
+      <DemoNote resource="review-queue">Demo workspace: sample review items from Meridian Bank. Dashboard totals cover all questionnaires.</DemoNote>
       {queue.length > 0 ? (
         <ReviewWorkspace
           initialQuestions={queue}

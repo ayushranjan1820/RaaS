@@ -6,6 +6,8 @@ import "server-only";
  *  - live: FastAPI over HTTP with the session's access token (BFF — tokens never reach the browser)
  */
 import { getSession } from "@/lib/session";
+import { isLiveResource } from "./live-resources";
+import { mockKnowledge } from "./mock-knowledge";
 import { mockDb } from "./mock-store";
 import type {
   Connector,
@@ -14,10 +16,18 @@ import type {
   LibraryAnswer,
   Question,
   Questionnaire,
+  WorkspaceGroup,
   WorkspaceSettings,
 } from "./types";
+import { type DocumentPageWire, type GroupWire, toGroup, toKnowledgeDocument } from "./wire";
+
+/** Upper bound on documents the library page loads (pages of 100 from the cursor API). */
+const MAX_DOCUMENT_PAGES = 10;
 
 export const apiMode = (): "mock" | "live" => (process.env.RAAS_API_MODE === "live" ? "live" : "mock");
+
+/** Live mode only for resources the API already serves (see live-resources.ts). */
+const liveFor = (resource: string): boolean => apiMode() === "live" && isLiveResource(resource);
 
 async function live<T>(path: string): Promise<T> {
   const base = process.env.RAAS_API_BASE_URL ?? "http://localhost:8000";
@@ -33,25 +43,44 @@ async function live<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function liveDocuments(): Promise<KnowledgeDocument[]> {
+  const items: KnowledgeDocument[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_DOCUMENT_PAGES; page++) {
+    const query: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+    const res: DocumentPageWire = await live(`/documents?limit=100${query}`);
+    items.push(...res.items.map(toKnowledgeDocument));
+    cursor = res.next_cursor;
+    if (!cursor) break;
+  }
+  return items;
+}
+
+async function mockDocuments(): Promise<KnowledgeDocument[]> {
+  const session = await getSession();
+  return session ? mockKnowledge.list(session.user).map(toKnowledgeDocument) : [];
+}
+
 export const api = {
   metrics: (): Promise<DashboardMetrics> =>
-    apiMode() === "live" ? live("/analytics/summary") : Promise.resolve(mockDb.metrics()),
-  documents: (): Promise<KnowledgeDocument[]> =>
-    apiMode() === "live" ? live("/documents") : Promise.resolve(mockDb.documents()),
+    liveFor("analytics") ? live("/analytics/summary") : Promise.resolve(mockDb.metrics()),
+  documents: (): Promise<KnowledgeDocument[]> => (liveFor("documents") ? liveDocuments() : mockDocuments()),
+  groups: async (): Promise<WorkspaceGroup[]> =>
+    (liveFor("groups") ? await live<GroupWire[]>("/groups") : mockKnowledge.groups()).map(toGroup),
   library: (): Promise<LibraryAnswer[]> =>
-    apiMode() === "live" ? live("/library/answers") : Promise.resolve(mockDb.library()),
+    liveFor("library") ? live("/library/answers") : Promise.resolve(mockDb.library()),
   questionnaires: (): Promise<Questionnaire[]> =>
-    apiMode() === "live" ? live("/questionnaires") : Promise.resolve(mockDb.questionnaires()),
+    liveFor("questionnaires") ? live("/questionnaires") : Promise.resolve(mockDb.questionnaires()),
   questionnaire: (id: string): Promise<Questionnaire | null> =>
-    apiMode() === "live" ? live(`/questionnaires/${id}`) : Promise.resolve(mockDb.questionnaire(id)),
+    liveFor("questionnaires") ? live(`/questionnaires/${id}`) : Promise.resolve(mockDb.questionnaire(id)),
   questions: (questionnaireId: string): Promise<Question[]> =>
-    apiMode() === "live"
+    liveFor("questionnaires")
       ? live(`/questionnaires/${questionnaireId}/questions`)
       : Promise.resolve(mockDb.questions(questionnaireId)),
   reviewQueue: (): Promise<Question[]> =>
-    apiMode() === "live" ? live("/review-queue") : Promise.resolve(mockDb.reviewQueue()),
+    liveFor("review-queue") ? live("/review-queue") : Promise.resolve(mockDb.reviewQueue()),
   connectors: (): Promise<Connector[]> =>
-    apiMode() === "live" ? live("/connectors") : Promise.resolve(mockDb.connectors()),
+    liveFor("connectors") ? live("/connectors") : Promise.resolve(mockDb.connectors()),
   settings: (): Promise<WorkspaceSettings> =>
-    apiMode() === "live" ? live("/settings") : Promise.resolve(mockDb.settings()),
+    liveFor("settings") ? live("/settings") : Promise.resolve(mockDb.settings()),
 };

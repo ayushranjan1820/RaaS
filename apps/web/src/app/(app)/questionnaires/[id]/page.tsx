@@ -67,7 +67,7 @@ export default async function QuestionnairePage({ params }: { params: Promise<{ 
       ) : null}
 
       {questions.length > 0 && questions.length < questionnaire.totals.questions ? (
-        <DemoNote>
+        <DemoNote resource="questionnaires">
           Demo workspace: question-level detail is included for {questions.length} of {questionnaire.totals.questions} questions.
         </DemoNote>
       ) : null}

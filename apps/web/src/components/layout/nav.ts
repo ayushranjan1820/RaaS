@@ -7,6 +7,7 @@ import {
   type LucideIcon,
   PlugZap,
   Settings,
+  TextSearch,
 } from "lucide-react";
 
 export interface NavItem {
@@ -35,6 +36,7 @@ export const APP_NAV: NavGroup[] = [
     items: [
       { href: "/library/documents", label: "Documents", icon: FileText },
       { href: "/library/answers", label: "Answer library", icon: BookOpenText },
+      { href: "/playground", label: "Search playground", icon: TextSearch },
     ],
   },
   {

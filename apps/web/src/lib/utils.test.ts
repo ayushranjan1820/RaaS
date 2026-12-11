@@ -1,6 +1,16 @@
-import { formatCount, formatCurrency, formatPercent, formatRelative, initials } from "./utils";
+import { formatBytes, formatCount, formatCurrency, formatDate, formatPercent, formatRelative, initials } from "./utils";
 
 describe("format helpers", () => {
+  it("formats byte sizes", () => {
+    expect(formatBytes(512)).toBe("512 B");
+    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(25 * 1024 * 1024)).toBe("25 MB");
+  });
+
+  it("formats calendar dates in UTC", () => {
+    expect(formatDate("2027-03-31")).toBe("31 Mar 2027");
+  });
+
   it("formats counts with grouping below 10k and compact above", () => {
     expect(formatCount(1284)).toBe("1,284");
     expect(formatCount(12_940)).toBe("12.9K");

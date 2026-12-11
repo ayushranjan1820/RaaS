@@ -29,17 +29,20 @@ export const DOCUMENT_KIND_LABEL: Record<DocumentKind, string> = {
   policy: "Policy",
   certificate: "Certificate",
   architecture: "Architecture",
-  questionnaire: "Past questionnaire",
   procedure: "Procedure",
+  other: "Other",
 };
 
 export const DOCUMENT_STATUS_LABEL: Record<DocumentStatus, string> = {
   uploaded: "Uploaded",
   scanning: "Scanning",
   parsing: "Parsing",
+  indexing: "Indexing",
   indexed: "Indexed",
   failed: "Failed",
+  quarantined: "Quarantined",
   superseded: "Superseded",
+  deleting: "Deleting",
 };
 
 export const QUESTION_STATUS_LABEL: Record<QuestionStatus, string> = {

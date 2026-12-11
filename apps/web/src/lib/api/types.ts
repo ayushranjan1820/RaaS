@@ -16,8 +16,22 @@ export interface SessionUser {
   tenantName: string;
 }
 
-export type DocumentStatus = "uploaded" | "scanning" | "parsing" | "indexed" | "failed" | "superseded";
-export type DocumentKind = "soc2_report" | "policy" | "certificate" | "architecture" | "questionnaire" | "procedure";
+/** Mirrors raas_core.models.DOCUMENT_STATUSES. */
+export type DocumentStatus =
+  | "uploaded"
+  | "scanning"
+  | "parsing"
+  | "indexing"
+  | "indexed"
+  | "failed"
+  | "quarantined"
+  | "superseded"
+  | "deleting";
+/** Mirrors raas_core.models.DOCUMENT_KINDS. */
+export type DocumentKind = "soc2_report" | "policy" | "certificate" | "architecture" | "procedure" | "other";
+
+/** Statuses in which the ingestion pipeline is still working; the library page polls while any exist. */
+export const PROCESSING_STATUSES: readonly DocumentStatus[] = ["uploaded", "scanning", "parsing", "indexing", "deleting"];
 
 export interface KnowledgeDocument {
   id: string;
@@ -29,10 +43,55 @@ export interface KnowledgeDocument {
   pages: number;
   chunks: number;
   aclGroups: string[];
-  owner: string;
+  owner?: string;
   updatedAt: string;
   validUntil?: string;
   note?: string;
+  filename?: string;
+  sizeBytes?: number;
+  /** Why ingestion failed or the file was quarantined. */
+  error?: string;
+}
+
+export interface WorkspaceGroup {
+  name: string;
+  memberCount: number;
+}
+
+export type ChunkKind = "text" | "table" | "control_row";
+
+/** A retrieved passage (GET /chunks/{id}); search hits add scores. */
+export interface Passage {
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  documentKind: DocumentKind;
+  docVersion: number;
+  ordinal: number;
+  kind: ChunkKind;
+  text: string;
+  headingPath: string[];
+  pageStart: number | null;
+  pageEnd: number | null;
+  controlId: string | null;
+  tscRefs: string[];
+  exceptionNoted: boolean;
+  classification: Classification;
+  validUntil: string | null;
+  expired: boolean;
+}
+
+export interface SearchHit extends Passage {
+  score: number;
+  rerankScore: number | null;
+}
+
+export interface SearchResponse {
+  query: string;
+  results: SearchHit[];
+  reranked: boolean;
+  candidates: number;
+  tookMs: number;
 }
 
 export type LibraryStatus = "active" | "stale" | "archived";

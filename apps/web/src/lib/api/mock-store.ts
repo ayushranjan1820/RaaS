@@ -2,7 +2,7 @@
  * In-memory mock backend used when RAAS_API_MODE=mock. Mutations live for the lifetime of the
  * server process only — enough to exercise review flows in the UI and in Playwright.
  */
-import { CONNECTORS, DOCUMENTS, LIBRARY, METRICS, QUESTIONNAIRES, QUESTIONS, SETTINGS } from "./fixtures";
+import { CONNECTORS, LIBRARY, METRICS, QUESTIONNAIRES, QUESTIONS, SETTINGS } from "./fixtures";
 import type { Question, QuestionStatus } from "./types";
 
 type Store = { questions: Question[] };
@@ -15,7 +15,6 @@ function store(): Store {
 }
 
 export const mockDb = {
-  documents: () => DOCUMENTS,
   library: () => LIBRARY,
   connectors: () => CONNECTORS,
   metrics: () => METRICS,

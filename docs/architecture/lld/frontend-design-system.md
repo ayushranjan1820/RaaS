@@ -80,6 +80,7 @@ src/app/(marketing)/login/page.tsx    login (Keycloak via Auth.js in Phase 0b; m
 src/app/(app)/dashboard               KPIs, active questionnaires, review load
 src/app/(app)/library/documents       knowledge sources (classification, ACL, status)
 src/app/(app)/library/answers         approved answer library
+src/app/(app)/playground              retrieval playground: POST /search + passage viewer (GET /chunks/{id})
 src/app/(app)/questionnaires          list + [id] review grid with source pane
 src/app/(app)/review                  my review queue
 src/app/(app)/connectors              live-system connectors
@@ -90,7 +91,11 @@ src/app/api/v1/[...path]/route.ts     BFF: mock fixtures (RAAS_API_MODE=mock) or
 ## Data layer
 - `src/lib/api/types.ts`: typed domain models, later generated from OpenAPI.
 - `src/lib/api/client.ts`: server-side data access. In `mock` mode it serves typed fixtures; in `live` mode it calls the FastAPI service with the session's access token.
-- Client mutations (approve, edit, reject) go through the BFF route handler `src/app/api/v1/[...path]/route.ts`. It serves the in-memory mock store (`RAAS_API_MODE=mock`) or proxies to FastAPI with the server-held token (`live`).
+- Client mutations (upload, edit access, delete, search, approve) go through the BFF route handler `src/app/api/v1/[...path]/route.ts`. It serves the in-memory mock backend (`RAAS_API_MODE=mock`) or proxies to FastAPI with the server-held token (`live`).
+- **Live resources.** `src/lib/api/live-resources.ts` lists the API resources FastAPI serves today: `me`, `tenant`, `groups`, `documents`, `search`, `chunks`. In live mode only those are proxied; everything else (questionnaires, review, library answers, connectors, analytics) keeps coming from the mock backend until its phase ships, and `DemoNote` says so on those pages. Add a resource to the list when its router lands.
+- **Wire format.** `src/lib/api/wire.ts` holds the API's snake_case payload types and the mappers into the UI types. The BFF relays API payloads unchanged, and the mock knowledge backend (`mock-knowledge.ts`) emits the same shapes, so both modes run the same mappers. The mock mirrors the API's rules: curator vs group visibility, the questionnaire-preview narrowing, duplicate and file-type checks, and a time-based scan → parse → index pipeline.
+- **Proxy.** Request bodies are streamed to the API (`duplex: "half"`), so uploads up to the API's 100 MB limit never buffer in the BFF. Hop-by-hop, framing (`content-encoding`, `content-length`) and `set-cookie` headers are dropped from upstream responses.
+- **Polling.** The documents page calls `router.refresh()` every 2.5 s while any document is uploading, scanning, parsing, indexing or deleting. It stops after 5 minutes without a status change. SSE replaces this in Phase 2.
 - Sessions: Phase 0 uses a signed dev cookie (`src/lib/session.ts`, demo personas). Phase 0b swaps the issuer for Auth.js + Keycloak behind the same `getSession()` interface. `src/middleware.ts` protects app routes and the BFF.
 
 ## Quality

@@ -164,7 +164,7 @@ export const DOCUMENTS: KnowledgeDocument[] = [
   {
     id: "doc-caiq-2026",
     title: "Past questionnaire — Halcyon Health CAIQ v4.0.3 (approved)",
-    kind: "questionnaire",
+    kind: "other",
     classification: "nda",
     status: "indexed",
     version: 1,

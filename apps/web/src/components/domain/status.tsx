@@ -7,6 +7,7 @@ import {
   FileCheck2,
   Loader2,
   type LucideIcon,
+  ShieldAlert,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
@@ -72,9 +73,12 @@ const DOCUMENT_SPEC: Record<DocumentStatus, Spec> = {
   uploaded: { tone: "neutral", icon: Clock3 },
   scanning: { tone: "info", icon: Loader2, spin: true },
   parsing: { tone: "info", icon: Loader2, spin: true },
+  indexing: { tone: "info", icon: Loader2, spin: true },
   indexed: { tone: "success", icon: CheckCircle2 },
   failed: { tone: "danger", icon: XCircle },
+  quarantined: { tone: "danger", icon: ShieldAlert },
   superseded: { tone: "neutral", icon: CircleSlash },
+  deleting: { tone: "neutral", icon: Loader2, spin: true },
 };
 
 export function DocumentStatusPill({ status }: { status: DocumentStatus }) {

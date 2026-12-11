@@ -2,7 +2,7 @@ import { jwtVerify } from "jose/jwt/verify";
 import { type NextRequest, NextResponse } from "next/server";
 
 const SESSION_COOKIE = "raas_session";
-const PROTECTED_PREFIXES = ["/dashboard", "/library", "/questionnaires", "/review", "/connectors", "/settings"];
+const PROTECTED_PREFIXES = ["/dashboard", "/library", "/questionnaires", "/review", "/connectors", "/settings", "/playground"];
 
 function secretKey(): Uint8Array {
   const secret = process.env.RAAS_SESSION_SECRET;

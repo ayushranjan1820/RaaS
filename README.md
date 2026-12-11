@@ -54,7 +54,7 @@ When it's up, open http://localhost:3000 for the app and http://localhost:8000/d
 | Command | What runs |
 |---|---|
 | `./run.sh` | Infrastructure in Docker. API (hot reload), worker and web run natively. The web app shows built-in demo data. |
-| `./run.sh --live` | Same, but the web app calls the real API through its BFF. |
+| `./run.sh --live` | Same, but the web app calls the real API through its BFF for what it serves today: documents (upload, access, delete) and the search playground. Questionnaires, review and connectors stay on demo data until their phases ship. |
 | `./run.sh --full` | Also starts Keycloak, LiteLLM and Mailpit. |
 | `./run.sh --no-infra` | No Docker: uses the Postgres, Qdrant and Redis set in `.env`. Run `deploy/sql/bootstrap.sql` on a new Postgres first. |
 | `./run.sh --docker` | Everything in containers (`docker compose --profile app up --build`). |

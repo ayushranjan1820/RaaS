@@ -147,7 +147,7 @@ async def _acl(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, l
     return acl
 
 
-async def _getvisible_documents(
+async def _get_visible_document(
     session: AsyncSession, ctx: TenantContext, doc_id: uuid.UUID
 ) -> Document:
     doc = (
@@ -228,7 +228,7 @@ async def list_documents(
 
 @router.get("/{document_id}", response_model=DocumentOut)
 async def get_document(document_id: uuid.UUID, ctx: ContextDep, session: SessionDep) -> DocumentOut:
-    doc = await _getvisible_documents(session, ctx, document_id)
+    doc = await _get_visible_document(session, ctx, document_id)
     return _out(doc, (await _acl(session, [doc.id]))[doc.id])
 
 
@@ -337,7 +337,7 @@ async def update_document(
     session: SessionDep,
     ctx: CuratorDep,
 ) -> DocumentOut:
-    doc = await _getvisible_documents(session, ctx, document_id)
+    doc = await _get_visible_document(session, ctx, document_id)
     if doc.status == "deleting":
         raise Problem(409, "The document is being deleted", title="Conflict")
     changes = body.model_dump(exclude_unset=True)
@@ -392,7 +392,7 @@ async def update_document(
 async def delete_document(
     document_id: uuid.UUID, request: Request, session: SessionDep, ctx: CuratorDep
 ) -> dict[str, str]:
-    doc = await _getvisible_documents(session, ctx, document_id)
+    doc = await _get_visible_document(session, ctx, document_id)
     if doc.status != "deleting":
         doc.status = "deleting"
         await audit.record(
