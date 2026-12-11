@@ -42,6 +42,10 @@ config:
   RAAS_BLOB_ACCOUNT_URL: ""         # infra.yml output blobEndpoint; auth is workload identity
   RAAS_BLOB_CONTAINER: documents
   RAAS_LITELLM_BASE_URL: http://litellm.raas-platform.svc.cluster.local:4000
+  RAAS_EMBEDDING_BACKEND: litellm
+  RAAS_EMBEDDING_MODEL: text-embedding-3-large
+  RAAS_EMBEDDING_DIM: "1536"
+  RAAS_MALWARE_SCANNER: defender   # verdict read from the blob index tag Defender writes
 
 podSecurityContext:
   runAsNonRoot: true

@@ -14,7 +14,7 @@
 
 | Layer | Components |
 |---|---|
-| **Advanced RAG** | `file-worker`: Docling parsing with layout-aware and SOC 2 control-aware chunking. `RetrievalService`: Qdrant dense + BM25 → RRF → cross-encoder rerank → deterministic citation verification. Tenant, ACL and disclosure filters apply at a single choke point. |
+| **Advanced RAG** | `file-worker`: document parsing (built-in parsers now, Docling next; ADR-0014) with layout-aware and SOC 2 control-aware chunking. `RetrievalService`: Qdrant dense + BM25 → RRF → cross-encoder rerank → deterministic citation verification. Tenant, ACL and disclosure filters apply at a single choke point. |
 | **MCP servers** | Read-only FastMCP servers for `github`, `entra` and `azure`. Later: Okta, AWS, Jira, Confluence. |
 | **MCP & AI gateway** | **Our own `mcp-gateway`** (FastMCP): run-token auth, tenant credential vault, RBAC tool filtering, rate limits, cache, redaction and audit. **LiteLLM Proxy**: key custody, Azure deployment routing, spend logs. **`LLMClient`**: model aliases, cross-provider fallback, hard budget caps and refusal handling. |
 | **Agent harness** | `agent-worker`: a **Procrastinate** queue (Postgres-backed) running **LangGraph** per-question graphs, using PostgresSaver and `interrupt()` for human review. **Flue** `workbook-agent` runs sandboxed analysis of questionnaire structure. |
@@ -49,9 +49,9 @@ Secrets: Azure Key Vault + Secrets Store CSI + Workload Identity
 2. The API checks size, type and ACL groups, then writes the document row, ACL and audit event.
 3. In the same transaction it enqueues the ingestion job.
 4. The file is scanned for malware.
-5. Docling parses it.
+5. It is parsed (built-in parsers; Docling later, ADR-0014).
 6. The document is chunked. SOC 2 control rows become their own chunks.
-7. Chunks are embedded; the embeddings are also stored as parquet in Blob.
+7. Chunks are embedded; the embeddings are also stored in Blob (gzip JSONL, ADR-0014).
 8. Points are upserted into Qdrant and chunk rows into Postgres.
 
 ### 4.2 Questionnaire run

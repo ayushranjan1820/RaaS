@@ -11,6 +11,8 @@ dependencies = [
     "procrastinate>=3.0",
     "azure-storage-blob[aio]>=12.24",
     "azure-identity>=1.19",
+    "qdrant-client>=1.15",
+    "httpx>=0.28",
 ]
 
 [build-system]

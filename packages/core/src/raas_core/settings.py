@@ -36,7 +36,8 @@ class Settings(BaseSettings):
     db_disable_prepared_statements: bool = True
 
     redis_url: str = "redis://localhost:6379/0"
-    qdrant_url: str = "http://localhost:6333"
+    qdrant_url: str = "http://localhost:6333"  # ":memory:" runs Qdrant in-process (tests)
+    qdrant_api_key: SecretStr | None = None
 
     # Auth: OIDC (Keycloak) in every shared environment; HS256 dev tokens only locally/tests.
     oidc_issuer: str = "http://localhost:8080/realms/raas"
@@ -46,6 +47,19 @@ class Settings(BaseSettings):
     dev_auth_secret: SecretStr = Field(default=SecretStr("local-dev-only-api-secret-change-me-32b"))
 
     litellm_base_url: str = "http://localhost:4000"
+    litellm_api_key: SecretStr | None = None
+
+    # Embeddings: "litellm" calls LiteLLM's `text-embedding-3-large` deployment at 1536 dims;
+    # "hash" is a deterministic offline embedder for tests and keyless local dev only.
+    embedding_backend: Literal["litellm", "hash"] = "litellm"
+    embedding_model: str = "text-embedding-3-large"
+    embedding_dim: int = 1536
+    embedding_batch_size: int = 64
+
+    # Malware scanning before parsing: Defender for Storage result tags in Azure, clamd locally.
+    malware_scanner: Literal["defender", "clamav", "none"] = "defender"
+    clamav_host: str = "localhost"
+    clamav_port: int = 3310
 
     # Blob storage. "azure" uses Entra ID (workload identity) unless a connection string is set
     # (Azurite locally); "local" is a filesystem store for tests and single-machine dev.
@@ -71,6 +85,10 @@ class Settings(BaseSettings):
             )
         if shared and self.blob_connection_string is not None:
             raise ValueError("Shared environments use Entra ID for blob storage, not account keys")
+        if shared and self.embedding_backend == "hash":
+            raise ValueError("RAAS_EMBEDDING_BACKEND=hash is only allowed in local or test")
+        if shared and self.malware_scanner == "none":
+            raise ValueError("Malware scanning cannot be disabled in shared environments")
         return self
 
     @property

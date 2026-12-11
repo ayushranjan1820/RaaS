@@ -3,7 +3,11 @@ name = "raas-worker"
 version = "0.1.0"
 description = "RaaS background workers (Procrastinate): ingest, agent, export, maintenance queues"
 requires-python = ">=3.15,<3.16"
-dependencies = ["raas-core"]
+dependencies = [
+    "pypdfium2>=4.30",
+    "python-docx>=1.1",
+    "raas-core",
+]
 
 [build-system]
 requires = ["hatchling"]

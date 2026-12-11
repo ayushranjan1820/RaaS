@@ -213,6 +213,16 @@ class AzureBlobStore:
         except ResourceNotFoundError as exc:
             raise BlobNotFoundError(key) from exc
 
+    async def get_tags(self, key: str) -> dict[str, str]:
+        """Blob index tags (Defender for Storage writes its scan verdict here)."""
+        from azure.core.exceptions import ResourceNotFoundError
+
+        try:
+            tags = await self._container.get_blob_client(_check_key(key)).get_blob_tags()
+        except ResourceNotFoundError as exc:
+            raise BlobNotFoundError(key) from exc
+        return dict(tags)
+
     async def delete_prefix(self, prefix: str) -> int:
         _check_key(prefix.rstrip("/") + "/x")
         count = 0

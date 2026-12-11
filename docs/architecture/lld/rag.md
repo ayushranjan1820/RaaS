@@ -6,21 +6,41 @@
    - questionnaires ≤ 5,000 rows (Phase 2)
    - the extension must be allowlisted and the magic bytes must match it
 2. **Commit.** One transaction inserts the document row, its ACL and the audit event, and enqueues `ingest.process_document` (Procrastinate).
-3. **`scan`.** Reads the Defender for Storage result tag in Azure, or calls ClamAV in local dev.
-4. **`parse`.** Docling (layout, reading order, TableFormer, OCR) runs with a decompression-ratio cap, a timeout and defusedxml. The resulting DoclingDocument JSON is saved to Blob.
-5. **`chunk`.**
-   - Heading-aware chunks of 400–800 tokens, each prefixed with a breadcrumb (`Policy › Access Control › MFA`).
-   - Tables stay whole when small. Large tables are split by rows with the header repeated.
-   - Tables that span pages are stitched back together.
+Statuses: `uploaded → scanning → parsing → indexing → indexed`, or `quarantined` (malware) or `failed` (deterministic error, or retries exhausted). Code: `apps/worker/src/raas_worker/ingest/`.
+
+3. **`scan`** (`scanning.py`).
+   - Azure: reads Defender for Storage's blob index tag. A missing tag means the scan is pending, so the job retries.
+   - Local: ClamAV INSTREAM, or `none`.
+   - A malicious verdict sets `quarantined`, and the document is never parsed.
+4. **`parse`** (`parsing.py`, ADR-0014).
+   - Built-in parsers for Markdown, text, DOCX (zip-bomb checks first) and PDF (pypdfium2, page furniture removed, 1,000-page cap).
+   - Docling (layout, TableFormer, OCR, bboxes) plugs in later behind the same `ParsedDocument` contract.
+   - The parse is saved to `v<n>/parsed.json.gz`.
+5. **`chunk`** (`chunking.py`).
+   - Heading-aware: paragraphs under one heading path are packed up to 800 estimated tokens, and a heading change starts a new chunk. `heading_path` is stored separately.
+   - **Embedding input vs stored text:** the embedding input is `breadcrumb + text`. The stored `text` is the raw passage that citation quotes are checked against.
+   - **Tables:** small tables stay whole. Large tables are split by rows with the header repeated. Stitching tables across pages needs Docling.
    - **SOC 2 reports:**
-     - One `control_row` chunk per control, carrying `control_id`, `tsc_refs` (e.g. CC6.1), test, result and `exception_noted`.
-     - The report period (which sets `valid_until`), opinion type, carve-outs and CUECs are extracted into `documents.soc2_meta`.
-   - **Diagrams:** a caption is generated with the `vision` model.
+     - A table whose header names a control column and a test/result column yields one `control_row` chunk per row, carrying `control_id`, `tsc_refs` (e.g. CC6.1) and `exception_noted` ("no exceptions noted" counts as false).
+     - The report type, period and opinion are extracted into `documents.meta.soc2` (`soc2.py`), with exception and control-row counts.
+     - When no `valid_until` was given, it becomes the period end plus 12 months.
+     - Carve-outs and CUECs come later.
+   - **Diagrams:** a caption is generated with the `vision` model (later).
 6. **`embed`.**
-   - Dense: Azure `text-embedding-3-large` @ 1536 dims via LiteLLM, batched, with a Redis cache keyed by text sha.
-   - Sparse: `fastembed` `Qdrant/bm25`.
-   - Vectors are also written as parquet to Blob, so Qdrant can be rebuilt without re-embedding.
-7. **`upsert`.** Writes points to Qdrant and rows to Postgres `chunks`. Older document versions are marked `superseded`, and dependent library answers are marked stale.
+   - Dense: Azure `text-embedding-3-large` @ 1536 dims via LiteLLM (`RAAS_EMBEDDING_*`), in batches of 64, retrying 408/429/5xx.
+   - Sparse: our own BM25 encoder (`raas_core.sparse`, ADR-0014).
+   - Vectors are also written to `v<n>/embeddings.jsonl.gz`, so Qdrant can be rebuilt without re-embedding.
+7. **`index`.**
+   - Chunk ids are `uuid5(document, version, ordinal)`, so a re-run replaces chunks rather than duplicating them.
+   - Points are replaced first. Then, in one transaction holding the document row lock, the chunk rows are replaced, the status becomes `indexed`, and the document's *current* classification, ACL and validity are re-published to the points.
+   - **Concurrent edits:** an ACL edit made during embedding is never lost. A document deleted during indexing has its points removed.
+   - **Later:** older document versions marked `superseded` and dependent library answers marked stale (versioning).
+
+**Retries:** procrastinate, 8 retries with 2ⁿ-second back-off. `IngestError` marks the document failed immediately. The last failed retry marks it failed with a generic message.
+
+**Other tasks:**
+- `ingest.sync_document_payload` copies classification, ACL and validity to the points after a PATCH.
+- `ingest.delete_document` purges the points, the blob prefix (all versions and artifacts) and the row (chunks cascade).
 
 **Past-questionnaire import:**
 - Each Q/A row becomes a `library_answers` row plus a `library` point.
@@ -32,7 +52,9 @@
   - `dense`: 1536, cosine, int8 scalar quantization. Queries use `rescore=true, oversampling=2.0`.
   - `bm25`: sparse, `modifier=idf`.
 - **HNSW:** `m=0, payload_m=16`, which builds a graph per tenant.
-- **Payload indexes:** `tenant_id` (keyword, `is_tenant=true`), `classification` (integer, range), `acl_groups`, `status`, `document_id`, `doc_version`, `frameworks`, `valid_until`.
+- **Payload indexes:** `tenant_id` (keyword, `is_tenant=true`), `classification` and `doc_version` (integer), `acl_groups`, `status`, `document_id`, `kind`, `control_id` (keyword). `frameworks` and `valid_until` come with the library collection.
+- **Payload:** document id and version, ordinal, kind, status, heading path, pages, control id, TSC refs, `exception_noted`, plus the access fields (classification, ACL groups, valid_until). **Chunk text is not stored in Qdrant**: hits are resolved against Postgres, which RLS protects.
+- **Code:** `raas_core.retrieval.vectorstore` is the only module allowed to import the Qdrant client (ruff banned-api). Every call takes a tenant id and adds it to the filter itself.
 - **Access:** collection-scoped JWT API keys.
 - **Known limitation:** BM25 IDF is computed across all tenants in the collection. This is documented and accepted.
 

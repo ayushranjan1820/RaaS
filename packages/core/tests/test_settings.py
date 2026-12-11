@@ -31,3 +31,14 @@ def test_tenant_context_role_check() -> None:
     ctx = TenantContext(tenant_id=uuid.uuid4(), user_id=None, role=Role.EDITOR)
     assert ctx.has_any(Role.ADMIN, Role.EDITOR)
     assert not ctx.has_any(Role.ADMIN)
+
+
+def test_shared_environments_refuse_offline_embeddings_and_disabled_scanning() -> None:
+    with pytest.raises(ValidationError, match="EMBEDDING_BACKEND=hash"):
+        Settings(environment=Environment.STAGING, auth_dev_mode=False, embedding_backend="hash")
+    with pytest.raises(ValidationError, match="Malware scanning"):
+        Settings(environment=Environment.PROD, auth_dev_mode=False, malware_scanner="none")
+    local = Settings(
+        environment=Environment.LOCAL, embedding_backend="hash", malware_scanner="none"
+    )
+    assert local.embedding_backend == "hash"

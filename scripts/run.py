@@ -207,7 +207,9 @@ def launcher_overrides(args: argparse.Namespace) -> dict[str, str]:
 
 def launcher_defaults(args: argparse.Namespace) -> dict[str, str]:
     """Lowest-precedence values: anything in .env or the shell wins over these."""
-    defaults: dict[str, str] = {}
+    # Keyless local runs: deterministic embeddings and no malware scanner. Set
+    # RAAS_EMBEDDING_BACKEND=litellm (with provider keys) or RAAS_MALWARE_SCANNER=clamav in .env.
+    defaults: dict[str, str] = {"RAAS_EMBEDDING_BACKEND": "hash", "RAAS_MALWARE_SCANNER": "none"}
     if args.no_infra:
         # No Azurite without Docker: keep uploads on the local filesystem instead.
         defaults["RAAS_BLOB_BACKEND"] = "local"

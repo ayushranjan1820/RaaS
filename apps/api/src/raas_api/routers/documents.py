@@ -54,6 +54,7 @@ ALL = "all"
 INGEST_TASK = "ingest.process_document"
 DELETE_TASK = "ingest.delete_document"
 SYNC_TASK = "ingest.sync_document_payload"
+INDEXED = frozenset({"indexing", "indexed"})
 READ_SIZE = 1024 * 1024
 
 
@@ -365,8 +366,9 @@ async def update_document(
         ip=request.client.host if request.client else None,
         meta={"changes": {k: str(v) for k, v in changes.items()}, "acl_before": before_acl},
     )
-    # Access-control fields are denormalised into the vector index: re-sync them.
-    if {"classification", "acl_groups", "valid_until"} & changes.keys() and doc.chunk_count:
+    # Access-control fields are denormalised into the vector index: re-sync them whenever points
+    # may exist or are being written (the pipeline also re-publishes them under a row lock).
+    if {"classification", "acl_groups", "valid_until"} & changes.keys() and doc.status in INDEXED:
         # A sync job that is already waiting will read the latest values.
         with contextlib.suppress(AlreadyEnqueuedError):
             await enqueue(

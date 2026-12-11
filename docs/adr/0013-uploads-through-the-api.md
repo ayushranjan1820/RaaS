@@ -18,7 +18,7 @@ That design conflicts with the storage hardening already in Bicep:
 - **Streaming.** The API copies the body in 4 MiB staged blocks while hashing (SHA-256) and enforcing `RAAS_MAX_UPLOAD_BYTES` (100 MB). An oversized upload is aborted before the block list is committed.
 - **Server-side type checks.** The file type is decided by the server: the extension must be allowlisted (pdf, docx, md, txt) and its magic bytes must match. Text files must be UTF-8 with no NUL bytes. The client's Content-Type is ignored.
 - **One transaction.** The document row, ACL, audit event and `ingest.process_document` job commit together. If the transaction fails, the blob is deleted.
-- **Key layout.** `tenants/<tenant>/documents/<document>/v<version>/<name>` in the `documents` container. The original and every derived artifact (parsed JSON, parquet embeddings) share the document prefix, so purging a document or a tenant is one prefix delete.
+- **Key layout.** `tenants/<tenant>/documents/<document>/v<version>/<name>` in the `documents` container. The original and every derived artifact (parsed JSON, embeddings) share the document prefix, so purging a document or a tenant is one prefix delete.
 - **Auth.** Entra ID through workload identity in Azure. A connection string is allowed only for Azurite in local and test environments; settings validation refuses it elsewhere.
 - **Duplicates.** Uploading content that matches a live document's SHA-256 returns `409` with the existing document's id.
 

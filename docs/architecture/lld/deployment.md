@@ -4,7 +4,7 @@
 | Image | Contents | Deployments |
 |---|---|---|
 | `raas-backend` | api + agent-worker (Python 3.15.2, uv 0.13.14) | `api`, `agent-worker`, `migrate` Job |
-| `raas-file-worker` | Docling + models, file export writer | `file-worker` |
+| `raas-file-worker` | Ingest parsers (Docling + baked-in models later, ADR-0014), file export writer | `file-worker` |
 | `raas-web` | Next.js standalone output | `web` |
 | `raas-workbook-agent` | Flue (Node 22) + Python for skill scripts | `workbook-agent` |
 | `raas-mcp` | FastMCP gateway + servers | `mcp-gateway` |
@@ -99,11 +99,11 @@ All images:
 - [ ] NetworkPolicy engine (Azure / Calico / Cilium)
 - [ ] GPU quota for the reranker (otherwise use Cohere on Foundry)
 - [ ] Existing Postgres: version ≥ 15, managed vs in-cluster, PgBouncer, connection budget across all pools
-- [ ] Existing Qdrant: version ≥ 1.11 (≥ 1.16 recommended), JWT RBAC
+- [ ] Existing Qdrant: version ≥ 1.19 (qdrant-client 1.20 supports one minor version back; compose and CI use 1.20.3), JWT RBAC
 - [ ] Infra cost estimate committed to `docs/`
 
 ## Backups & DR
 - **Postgres:** point-in-time restore.
 - **Blob:** versioning plus soft delete.
-- **Qdrant:** treated as **derived**. It is rebuilt from Postgres chunks plus the parquet embeddings in Blob, following a runbook. A monthly drill measures RTO.
+- **Qdrant:** treated as **derived**. It is rebuilt from Postgres chunks plus the stored embeddings in Blob (`embeddings.jsonl.gz`), following a runbook. A monthly drill measures RTO.
 - **Targets:** RPO 15 min, RTO 4 h.

@@ -1,4 +1,4 @@
-// Blob storage for uploads, parsed artifacts, embeddings (parquet), exports and the WORM audit
+// Blob storage for uploads, parsed artifacts, embeddings (gzip JSONL), exports and the WORM audit
 // archive. Entra-only access (no shared keys); browsers upload with user-delegation SAS.
 
 param location string
@@ -27,7 +27,7 @@ param malwareScanCapGBPerMonth int = 1000
 param tags object = {}
 
 var blobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
-// Per-document originals and derived artifacts (parsed JSON, parquet embeddings) share one
+// Per-document originals and derived artifacts (parsed JSON, embeddings JSONL) share one
 // prefix in `documents` (tenants/<t>/documents/<d>/v<n>/...), so a purge is one prefix delete.
 var containers = ['documents', 'exports']
 
@@ -96,7 +96,38 @@ resource contributorAssignment 'Microsoft.Authorization/roleAssignments@2022-04-
   }
 }
 
-// Malware scanning on upload (the file-worker reads the scan result before parsing).
+// Defender writes its verdict to the blob index tag `Malware Scanning scan result`, which the
+// file-worker reads before parsing. Tag read is granted explicitly with a minimal custom role,
+// so the check never depends on which tag operations a built-in data role happens to include.
+resource tagReaderRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
+  name: guid(resourceGroup().id, 'raas-blob-tag-reader')
+  properties: {
+    roleName: 'RaaS Blob Tag Reader (${resourceGroup().name})'
+    description: 'Read blob index tags (Defender for Storage malware scan results).'
+    type: 'CustomRole'
+    assignableScopes: [resourceGroup().id]
+    permissions: [
+      {
+        actions: []
+        notActions: []
+        dataActions: ['Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/read']
+        notDataActions: []
+      }
+    ]
+  }
+}
+
+resource tagReaderAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: account
+  name: guid(account.id, dataContributorPrincipalId, 'raas-blob-tag-reader')
+  properties: {
+    roleDefinitionId: tagReaderRole.id
+    principalId: dataContributorPrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Malware scanning on upload.
 resource defender 'Microsoft.Security/defenderForStorageSettings@2025-01-01' = {
   scope: account
   name: 'current'

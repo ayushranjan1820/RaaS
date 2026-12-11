@@ -16,3 +16,13 @@ def test_watchdog_runs_periodically() -> None:
     app.perform_import_paths()
     periodic = {p.periodic_id for p in app.periodic_registry.periodic_tasks.values()}
     assert "watchdog" in periodic
+
+
+def test_ingest_tasks_match_the_api_contract() -> None:
+    app.perform_import_paths()
+    for name in (
+        "ingest.process_document",
+        "ingest.sync_document_payload",
+        "ingest.delete_document",
+    ):
+        assert app.tasks[name].queue == "ingest"
