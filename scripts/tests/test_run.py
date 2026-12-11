@@ -53,6 +53,14 @@ def test_live_flag_switches_web_to_the_real_api() -> None:
     assert "RAAS_API_MODE" not in run.launcher_overrides(run.parse_args([]))
 
 
+def test_no_infra_defaults_to_local_blobs_unless_configured() -> None:
+    defaults = run.launcher_defaults(run.parse_args(["--no-infra"]))
+    assert defaults == {"RAAS_BLOB_BACKEND": "local"}
+    assert run.launcher_defaults(run.parse_args([])) == {}
+    env = run.build_env({}, {**defaults, "RAAS_BLOB_BACKEND": "azure"}, {})
+    assert env["RAAS_BLOB_BACKEND"] == "azure"  # an explicit .env value wins
+
+
 def test_modes_are_mutually_exclusive() -> None:
     with pytest.raises(SystemExit):
         run.parse_args(["--docker", "--no-infra"])

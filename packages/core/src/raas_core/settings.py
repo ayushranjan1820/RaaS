@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -46,12 +47,30 @@ class Settings(BaseSettings):
 
     litellm_base_url: str = "http://localhost:4000"
 
+    # Blob storage. "azure" uses Entra ID (workload identity) unless a connection string is set
+    # (Azurite locally); "local" is a filesystem store for tests and single-machine dev.
+    blob_backend: Literal["azure", "local"] = "azure"
+    blob_account_url: str = "http://127.0.0.1:10000/devstoreaccount1"
+    blob_container: str = "documents"
+    blob_connection_string: SecretStr | None = None
+    blob_local_root: str = ".data/blobs"
+
+    # Upload limits (documents). Questionnaire limits arrive with Phase 2.
+    max_upload_bytes: int = 100 * 1024 * 1024
+
     @model_validator(mode="after")
     def _guard_dev_auth(self) -> Settings:
         if self.auth_dev_mode and self.environment not in (Environment.LOCAL, Environment.TEST):
             raise ValueError("RAAS_AUTH_DEV_MODE may only be enabled in local or test environments")
         if self.auth_dev_mode and len(self.dev_auth_secret.get_secret_value()) < 32:
             raise ValueError("RAAS_DEV_AUTH_SECRET must be at least 32 characters")
+        shared = self.environment in (Environment.DEV, Environment.STAGING, Environment.PROD)
+        if shared and self.blob_backend == "local":
+            raise ValueError(
+                "RAAS_BLOB_BACKEND=local is only allowed in local or test environments"
+            )
+        if shared and self.blob_connection_string is not None:
+            raise ValueError("Shared environments use Entra ID for blob storage, not account keys")
         return self
 
     @property

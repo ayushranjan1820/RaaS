@@ -65,6 +65,7 @@ stages:
                         --set azure.migrateIdentityClientId="$(MIGRATE_IDENTITY_CLIENT_ID)" \
                         --set config.RAAS_OIDC_ISSUER="$(OIDC_ISSUER)" \
                         --set config.RAAS_QDRANT_URL="$(QDRANT_URL)" \
+                        --set config.RAAS_BLOB_ACCOUNT_URL="$(BLOB_ENDPOINT)" \
                         --set-json "route.hostnames=[\"$(PUBLIC_HOSTNAME)\"]" \
                         --atomic --wait --timeout 15m
 

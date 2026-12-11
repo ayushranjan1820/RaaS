@@ -32,7 +32,7 @@ Tool versions are pinned in `variables.yml`:
      | Group | Keys |
      |---|---|
      | Cluster | `AKS_RESOURCE_GROUP`, `AKS_CLUSTER`, `K8S_NAMESPACE` |
-     | Azure (from the `infra.yml` outputs) | `INFRA_RESOURCE_GROUP`, `AZURE_TENANT_ID`, `KEY_VAULT_NAME`, `MIGRATE_KEY_VAULT_NAME`, `APP_IDENTITY_CLIENT_ID`, `MIGRATE_IDENTITY_CLIENT_ID` |
+     | Azure (from the `infra.yml` outputs) | `INFRA_RESOURCE_GROUP`, `AZURE_TENANT_ID`, `KEY_VAULT_NAME`, `MIGRATE_KEY_VAULT_NAME`, `APP_IDENTITY_CLIENT_ID`, `MIGRATE_IDENTITY_CLIENT_ID`, `BLOB_ENDPOINT` |
      | App | `PUBLIC_HOSTNAME`, `OIDC_ISSUER`, `QDRANT_URL` |
 
      None of these are secrets. Secrets live only in Key Vault (see `docs/architecture/lld/deployment.md`).

@@ -103,3 +103,13 @@ async def db_engine(database: None) -> AsyncIterator[None]:
     db.init_engine()
     yield
     await db.dispose_engine()
+
+
+@pytest.fixture
+def azurite_connection_string() -> str:
+    """Azurite (or any Azure Storage) connection string for blob-store integration tests."""
+    value = os.environ.get("RAAS_TEST_BLOB_CONNECTION_STRING")
+    if not value:
+        _unavailable("RAAS_TEST_BLOB_CONNECTION_STRING is not set")
+    assert value is not None
+    return value

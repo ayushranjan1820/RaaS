@@ -45,9 +45,9 @@ Secrets: Azure Key Vault + Secrets Store CSI + Workload Identity
 
 ### 4.1 Knowledge ingestion
 
-1. Upload: `POST /documents:init` returns a SAS URL.
-2. The browser uploads the file directly to Blob.
-3. `POST /documents/{id}:complete` enqueues the ingestion job in the same transaction.
+1. Upload: `POST /documents` streams the file through the BFF and API into private Blob storage (ADR-0013).
+2. The API checks size, type and ACL groups, then writes the document row, ACL and audit event.
+3. In the same transaction it enqueues the ingestion job.
 4. The file is scanned for malware.
 5. Docling parses it.
 6. The document is chunked. SOC 2 control rows become their own chunks.

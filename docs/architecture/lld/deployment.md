@@ -80,7 +80,7 @@ All images:
   - Entra-only access (no shared keys).
   - Private endpoint when a subnet is supplied.
   - Versioning, change feed, 30-day soft delete.
-  - Containers `documents`, `artifacts`, `embeddings`, `exports`.
+  - Containers `documents` (originals plus parsed and embedding artifacts, under one prefix per document: `tenants/<tenant>/documents/<document>/v<n>/`) and `exports`.
   - An `audit` container under a time-based immutability policy (left unlocked; lock it once retention is agreed).
 - Two Key Vaults (RBAC mode, purge protection):
   - runtime secrets, readable by the app identity;

@@ -38,6 +38,9 @@ config:
   RAAS_OIDC_ISSUER: ""              # e.g. https://login.example.com/realms/raas
   RAAS_OIDC_AUDIENCE: raas-api
   RAAS_QDRANT_URL: ""
+  RAAS_BLOB_BACKEND: azure
+  RAAS_BLOB_ACCOUNT_URL: ""         # infra.yml output blobEndpoint; auth is workload identity
+  RAAS_BLOB_CONTAINER: documents
   RAAS_LITELLM_BASE_URL: http://litellm.raas-platform.svc.cluster.local:4000
 
 podSecurityContext:

@@ -7,12 +7,12 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from raas_api.deps import ContextDep, SessionDep, require_roles
 from raas_api.problems import Problem
 from raas_core import audit
-from raas_core.models import DEFAULT_TENANT_SETTINGS, FeatureFlag, Tenant, User
+from raas_core.models import DEFAULT_TENANT_SETTINGS, FeatureFlag, Group, GroupMember, Tenant, User
 from raas_core.tenancy import Role, TenantContext
 
 router = APIRouter(prefix="/api/v1", tags=["workspace"])
@@ -38,6 +38,11 @@ class TenantSettings(BaseModel):
     model_policy: Literal["standard", "azure_only"]
     data_region: str
     disclosable_groups: list[str] = Field(min_length=1)
+
+
+class GroupOut(BaseModel):
+    name: str
+    member_count: int
 
 
 class TenantOut(BaseModel):
@@ -117,3 +122,15 @@ async def update_settings(
     )
     await session.commit()
     return body
+
+
+@router.get("/groups", response_model=list[GroupOut])
+async def list_groups(ctx: ContextDep, session: SessionDep) -> list[GroupOut]:
+    """Groups usable in document ACLs and topic ownership."""
+    rows = await session.execute(
+        select(Group.name, func.count(GroupMember.user_id))
+        .outerjoin(GroupMember, GroupMember.group_id == Group.id)
+        .group_by(Group.name)
+        .order_by(Group.name)
+    )
+    return [GroupOut(name=name, member_count=count) for name, count in rows]

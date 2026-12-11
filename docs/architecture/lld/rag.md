@@ -1,10 +1,11 @@
 # LLD — Advanced RAG
 
 ## Ingestion (`ingest` queue, file-worker)
-1. **`init`.** The API returns a SAS upload URL and enforces limits:
-   - documents ≤ 100 MB and ≤ 1,000 pages
-   - questionnaires ≤ 5,000 rows
-2. **`complete`.** Inserts the document row and enqueues `scan` in the same transaction (Procrastinate).
+1. **Upload (ADR-0013).** `POST /api/v1/documents` streams the file through the BFF and API into Blob storage in 4 MiB blocks while hashing, and enforces these limits:
+   - documents ≤ 100 MB (and ≤ 1,000 pages, checked at parse time)
+   - questionnaires ≤ 5,000 rows (Phase 2)
+   - the extension must be allowlisted and the magic bytes must match it
+2. **Commit.** One transaction inserts the document row, its ACL and the audit event, and enqueues `ingest.process_document` (Procrastinate).
 3. **`scan`.** Reads the Defender for Storage result tag in Azure, or calls ClamAV in local dev.
 4. **`parse`.** Docling (layout, reading order, TableFormer, OCR) runs with a decompression-ratio cap, a timeout and defusedxml. The resulting DoclingDocument JSON is saved to Blob.
 5. **`chunk`.**

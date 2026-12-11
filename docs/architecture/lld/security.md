@@ -5,7 +5,7 @@ We will dogfood RaaS on our own SOC 2 questionnaire, so every control below is d
 ## Tenant isolation
 - **Postgres:** RLS with `FORCE` on every tenant table. The app role has no `BYPASSRLS`. The tenant GUC is transaction-local.
 - **Qdrant:** a mandatory server-side filter in `RetrievalService`. Import-linter bans raw `QdrantClient` outside `raas_core.retrieval`.
-- **Blob:** a per-tenant prefix, accessed only through short-lived, scoped SAS tokens.
+- **Blob:** a per-tenant key prefix (`tenants/<tenant>/…`), private endpoint only, Entra ID auth (no account keys). Browsers never reach storage: uploads stream through the API (ADR-0013).
 - **Redis:** per-tenant key prefixes.
 - **CI gate:** an isolation and ACL-leak suite covering:
   - cross-tenant access

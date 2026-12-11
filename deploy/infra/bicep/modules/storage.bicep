@@ -27,7 +27,9 @@ param malwareScanCapGBPerMonth int = 1000
 param tags object = {}
 
 var blobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
-var containers = ['documents', 'artifacts', 'embeddings', 'exports']
+// Per-document originals and derived artifacts (parsed JSON, parquet embeddings) share one
+// prefix in `documents` (tenants/<t>/documents/<d>/v<n>/...), so a purge is one prefix delete.
+var containers = ['documents', 'exports']
 
 resource account 'Microsoft.Storage/storageAccounts@2025-01-01' = {
   name: name

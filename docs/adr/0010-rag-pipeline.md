@@ -1,6 +1,6 @@
 # ADR-0010: RAG pipeline: Docling, hybrid search, cross-encoder rerank, deterministic citations
 
-- **Status:** Accepted
+- **Status:** Accepted; the upload path is superseded by ADR-0013
 - **Date:** 2026-12-10
 
 ## Context

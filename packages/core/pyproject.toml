@@ -9,6 +9,8 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.36",
     "psycopg[binary,pool]>=3.2",
     "procrastinate>=3.0",
+    "azure-storage-blob[aio]>=12.24",
+    "azure-identity>=1.19",
 ]
 
 [build-system]

@@ -11,6 +11,7 @@ x-backend-env: &backend-env
   RAAS_MIGRATOR_DATABASE_URL: postgresql+psycopg://raas_migrator:raas_migrator@postgres:5432/raas
   RAAS_REDIS_URL: redis://redis:6379/0
   RAAS_QDRANT_URL: http://qdrant:6333
+  RAAS_BLOB_CONNECTION_STRING: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
   RAAS_LITELLM_BASE_URL: http://litellm:4000
   RAAS_OIDC_ISSUER: http://localhost:8080/realms/raas
   RAAS_AUTH_DEV_MODE: "true"
@@ -45,7 +46,7 @@ services:
 
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite:3.35.0
-    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--loose", "--skipApiVersionCheck"]
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--loose", "--skipApiVersionCheck", "--disableTelemetry"]
     ports: ["10000:10000"]
     volumes: [azurite:/data]
 

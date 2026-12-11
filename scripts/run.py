@@ -205,6 +205,15 @@ def launcher_overrides(args: argparse.Namespace) -> dict[str, str]:
     return overrides
 
 
+def launcher_defaults(args: argparse.Namespace) -> dict[str, str]:
+    """Lowest-precedence values: anything in .env or the shell wins over these."""
+    defaults: dict[str, str] = {}
+    if args.no_infra:
+        # No Azurite without Docker: keep uploads on the local filesystem instead.
+        defaults["RAAS_BLOB_BACKEND"] = "local"
+    return defaults
+
+
 def popen_options(*, windows: bool) -> dict[str, Any]:
     """Start each service in its own process group so it can be stopped with its children."""
     if windows:
@@ -624,7 +633,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ).returncode
         ensure_env_file(console)
         dotenv = parse_env_file(ENV_FILE.read_text(encoding="utf-8"))
-        env = build_env(os.environ, dotenv, launcher_overrides(args))
+        env = build_env(os.environ, {**launcher_defaults(args), **dotenv}, launcher_overrides(args))
         check_prerequisites(args, console)
         return run_docker(args, console, env) if args.docker else run_native(args, console, env)
     except LauncherError as exc:
