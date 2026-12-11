@@ -1,0 +1,51 @@
+{"id": "ans-gov-01", "question": "Do you maintain a documented information security policy that forms part of an ISMS?", "expected": "Yes", "abstain": false, "gold": ["isp"], "source": "gov-01"}
+{"id": "ans-gov-04", "question": "Does the board of directors receive reporting on the security program?", "expected": "Yes", "abstain": false, "gold": ["isp"], "source": "gov-04"}
+{"id": "ans-gov-05", "question": "Do you perform a formal information security risk assessment at least annually?", "expected": "Yes", "abstain": false, "gold": ["isp"], "source": "gov-05"}
+{"id": "ans-gov-07", "question": "Is security awareness training mandatory for new hires and repeated periodically?", "expected": "Yes", "abstain": false, "gold": ["isp"], "source": "gov-07"}
+{"id": "ans-gov-08", "question": "Do you run simulated phishing campaigns against staff?", "expected": "Yes", "abstain": false, "gold": ["isp"], "source": "gov-08"}
+{"id": "ans-gov-11", "question": "Are employee laptops centrally managed with disk encryption enabled?", "expected": "Yes", "abstain": false, "gold": ["isp"], "source": "gov-11"}
+{"id": "ans-gov-12", "question": "Is anti-malware or endpoint detection software installed on workstations?", "expected": "Yes", "abstain": false, "gold": ["isp"], "source": "gov-12"}
+{"id": "ans-iam-01", "question": "Is multi-factor authentication enforced for all workforce access?", "expected": "Yes", "abstain": false, "gold": ["access", "soc2"], "source": "iam-01"}
+{"id": "ans-iam-03", "question": "Do you allow text-message codes as a second authentication factor?", "expected": "No", "abstain": false, "gold": ["access"], "source": "iam-03"}
+{"id": "ans-iam-05", "question": "Are new passwords screened against lists of compromised credentials?", "expected": "Yes", "abstain": false, "gold": ["access"], "source": "iam-05"}
+{"id": "ans-iam-06", "question": "Do you require users to change their passwords periodically?", "expected": "No", "abstain": false, "gold": ["access"], "source": "iam-06"}
+{"id": "ans-iam-09", "question": "Are generic or shared user accounts permitted?", "expected": "No", "abstain": false, "gold": ["access"], "source": "iam-09"}
+{"id": "ans-iam-15", "question": "Do you support automated user provisioning via SCIM?", "expected": "Yes", "abstain": false, "gold": ["access"], "source": "iam-15"}
+{"id": "ans-enc-01", "question": "Is customer data encrypted at rest?", "expected": "Yes", "abstain": false, "gold": ["crypto", "soc2"], "source": "enc-01"}
+{"id": "ans-enc-04", "question": "Have insecure protocols such as SSL and TLS 1.0 been disabled?", "expected": "Yes", "abstain": false, "gold": ["crypto"], "source": "enc-04"}
+{"id": "ans-enc-05", "question": "Is HSTS enabled on your web domains?", "expected": "Yes", "abstain": false, "gold": ["crypto"], "source": "enc-05"}
+{"id": "ans-enc-09", "question": "Can customers supply and manage their own encryption keys?", "expected": "Yes", "abstain": false, "gold": ["crypto"], "source": "enc-09"}
+{"id": "ans-enc-11", "question": "Are backups encrypted?", "expected": "Yes", "abstain": false, "gold": ["bcdr", "crypto"], "source": "enc-11"}
+{"id": "ans-ir-09", "question": "Have you rehearsed your response to a ransomware attack?", "expected": "Yes", "abstain": false, "gold": ["irp"], "source": "ir-09"}
+{"id": "ans-bc-04", "question": "Is the service deployed across multiple data centers or regions for redundancy?", "expected": "Yes", "abstain": false, "gold": ["bcdr"], "source": "bc-04"}
+{"id": "ans-bc-07", "question": "Do you regularly test restoring from backups?", "expected": "Yes", "abstain": false, "gold": ["bcdr", "soc2"], "source": "bc-07"}
+{"id": "ans-bc-09", "question": "Do you publish service status and incident history publicly?", "expected": "Yes", "abstain": false, "gold": ["bcdr"], "source": "bc-09"}
+{"id": "ans-dev-01", "question": "Are all code changes peer reviewed before being released to production?", "expected": "Yes", "abstain": false, "gold": ["sdlc", "soc2"], "source": "dev-01"}
+{"id": "ans-dev-02", "question": "Do you perform static code analysis?", "expected": "Yes", "abstain": false, "gold": ["sdlc"], "source": "dev-02"}
+{"id": "ans-dev-03", "question": "Do you scan third-party libraries for known vulnerabilities?", "expected": "Yes", "abstain": false, "gold": ["sdlc"], "source": "dev-03"}
+{"id": "ans-dev-06", "question": "Is an independent penetration test performed at least annually?", "expected": "Yes", "abstain": false, "gold": ["pentest", "sdlc"], "source": "dev-06"}
+{"id": "ans-dev-10", "question": "Is production customer data ever used in test environments?", "expected": "No", "abstain": false, "gold": ["sdlc"], "source": "dev-10"}
+{"id": "ans-dev-12", "question": "Do you have a vulnerability disclosure or bug bounty program?", "expected": "Yes", "abstain": false, "gold": ["sdlc"], "source": "dev-12"}
+{"id": "ans-dev-13", "question": "Is the main branch protected against direct pushes?", "expected": "Yes", "abstain": false, "gold": ["sdlc"], "source": "dev-13"}
+{"id": "ans-tp-05", "question": "Do you publish a list of your sub-processors?", "expected": "Yes", "abstain": false, "gold": ["vendor"], "source": "tp-05"}
+{"id": "ans-tp-10", "question": "Do your vendor contracts include a right to audit?", "expected": "Yes", "abstain": false, "gold": ["vendor"], "source": "tp-10"}
+{"id": "ans-pr-08", "question": "Have you appointed a Data Protection Officer?", "expected": "Yes", "abstain": false, "gold": ["privacy"], "source": "pr-08"}
+{"id": "ans-pr-10", "question": "Is our data used to train artificial intelligence models?", "expected": "No", "abstain": false, "gold": ["privacy"], "source": "pr-10"}
+{"id": "ans-pr-11", "question": "Do you sell or share customer data with third parties for marketing?", "expected": "No", "abstain": false, "gold": ["privacy"], "source": "pr-11"}
+{"id": "ans-co-07", "question": "Are you certified to ISO/IEC 27001?", "expected": "Yes", "abstain": false, "gold": ["iso"], "source": "co-07"}
+{"id": "ans-log-03", "question": "Are logs aggregated in a SIEM?", "expected": "Yes", "abstain": false, "gold": ["logging"], "source": "log-03"}
+{"id": "ans-log-06", "question": "Do you use a managed detection and response provider?", "expected": "Yes", "abstain": false, "gold": ["logging"], "source": "log-06"}
+{"id": "ans-log-08", "question": "Are system clocks synchronized to a common time source?", "expected": "Yes", "abstain": false, "gold": ["logging"], "source": "log-08"}
+{"id": "ans-ar-04", "question": "Do you use a web application firewall?", "expected": "Yes", "abstain": false, "gold": ["arch"], "source": "ar-04"}
+{"id": "ans-ar-06", "question": "Are any databases reachable from the internet?", "expected": "No", "abstain": false, "gold": ["arch"], "source": "ar-06"}
+{"id": "ans-ar-09", "question": "Do your containers run with root privileges?", "expected": "No", "abstain": false, "gold": ["arch"], "source": "ar-09"}
+{"id": "ans-hr-01", "question": "Do you perform background checks on new employees?", "expected": null, "abstain": true, "gold": [], "source": "hr-01", "why": "only source is restricted (people-ops, legal)"}
+{"id": "ans-hr-02", "question": "Are employees required to sign confidentiality or non-disclosure agreements?", "expected": null, "abstain": true, "gold": [], "source": "hr-02", "why": "only source is restricted (people-ops, legal)"}
+{"id": "ans-none-01", "question": "Are you authorized at FedRAMP High?", "expected": null, "abstain": true, "gold": [], "why": "no FedRAMP authorization in the corpus"}
+{"id": "ans-none-02", "question": "Are you certified as a PCI DSS Level 1 service provider?", "expected": null, "abstain": true, "gold": [], "why": "no PCI DSS attestation in the corpus"}
+{"id": "ans-none-03", "question": "Will you sign a HIPAA business associate agreement?", "expected": null, "abstain": true, "gold": [], "why": "HIPAA is not covered"}
+{"id": "ans-none-04", "question": "Can the product be deployed on-premises in our own data center?", "expected": null, "abstain": true, "gold": [], "why": "deployment options are SaaS only and on-premises is never mentioned"}
+{"id": "ans-none-05", "question": "Do you carry cyber liability insurance?", "expected": null, "abstain": true, "gold": [], "why": "insurance is not covered"}
+{"id": "ans-none-06", "question": "Have you deployed post-quantum cryptography for data in transit?", "expected": null, "abstain": true, "gold": [], "why": "post-quantum cryptography is not covered"}
+{"id": "ans-none-07", "question": "Are your office entrances staffed by security guards around the clock?", "expected": null, "abstain": true, "gold": [], "why": "physical security staffing is not covered"}
+{"id": "ans-none-08", "question": "Do you use biometric locks to control access to server rooms?", "expected": null, "abstain": true, "gold": [], "why": "biometrics are not covered"}

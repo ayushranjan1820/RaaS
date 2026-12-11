@@ -120,9 +120,28 @@ jobs:
             RAAS_RERANKER_URL: http://localhost:8081
             RAAS_LITELLM_BASE_URL: $(RAAS_LITELLM_BASE_URL)
             RAAS_LITELLM_API_KEY: $(RAAS_LITELLM_API_KEY)
-        - bash: echo "##vso[task.uploadsummary]$(Build.ArtifactStagingDirectory)/evals/retrieval-litellm.md"
+        # The same corpus through the production drafter and judge (LiteLLM). It stops on the
+        # "answers-litellm" bar, above all zero unsafe auto-fills and zero access leaks.
+        - bash: |
+            set -euo pipefail
+            uv run python -m raas_evals answers --llm litellm --embedder litellm --reranker tei \
+              --check --out $(Build.ArtifactStagingDirectory)/evals
+          displayName: Answer-quality eval (production models)
           condition: succeededOrFailed()
-          displayName: Attach report to the run summary
+          env:
+            RAAS_ENVIRONMENT: test
+            RAAS_DATABASE_URL: postgresql+psycopg://raas_app:app-test-pw@localhost:5432/raas_test
+            RAAS_QDRANT_URL: http://localhost:6333
+            RAAS_RERANKER_URL: http://localhost:8081
+            RAAS_LITELLM_BASE_URL: $(RAAS_LITELLM_BASE_URL)
+            RAAS_LITELLM_API_KEY: $(RAAS_LITELLM_API_KEY)
+        - bash: |
+            cat $(Build.ArtifactStagingDirectory)/evals/retrieval-litellm.md \
+              $(Build.ArtifactStagingDirectory)/evals/answers-litellm.md \
+              > $(Build.ArtifactStagingDirectory)/evals/summary.md || true
+            echo "##vso[task.uploadsummary]$(Build.ArtifactStagingDirectory)/evals/summary.md"
+          condition: succeededOrFailed()
+          displayName: Attach reports to the run summary
         - publish: $(Build.ArtifactStagingDirectory)/evals
           artifact: retrieval-eval-nightly
           condition: succeededOrFailed()

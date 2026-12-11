@@ -92,10 +92,17 @@ JUDGE_TASK = JudgeTask()
 
 SUPPORTED_OVERLAP = 0.6
 PARTIAL_OVERLAP = 0.3
+# The answer must address most of what was asked before its short value counts as grounded.
+QUESTION_COVERAGE = 0.6
 
 
 def offline_judge(inp: JudgeInput) -> JudgeOutput:
-    """Token-overlap grading against the cited passages: a deterministic, honest stand-in."""
+    """Token-overlap grading against the cited passages: a deterministic, honest stand-in.
+
+    An extractive draft always overlaps its own passage, so claims alone prove little. The short
+    value is only graded supported when the answer also covers most of the question's content
+    words; otherwise a Yes/No that answers a neighbouring question would skip review.
+    """
     by_ref = {p.ref: p for p in inp.passages}
     cited = [by_ref[r] for r in inp.cited if r in by_ref]
     claims: list[JudgedClaim] = []
@@ -123,9 +130,12 @@ def offline_judge(inp: JudgeInput) -> JudgeOutput:
             )
         )
     exception = any(p.exception_noted for p in cited)
+    asked = set(tokenize(inp.question))
+    coverage = len(asked & set(tokenize(inp.answer))) / len(asked) if asked else 0.0
     return JudgeOutput(
         claims=claims,
-        short_value_supported=inp.short_value is None or bool(claims),
+        short_value_supported=inp.short_value is None
+        or (bool(claims) and coverage >= QUESTION_COVERAGE),
         contradiction=exception,
         notes="Graded offline by token overlap (RAAS_LLM_BACKEND=offline).",
     )

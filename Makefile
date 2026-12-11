@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/compose/docker-compose.yml --env-file .env
 
-.PHONY: help run install up down logs dev-api dev-worker dev-web migrate seed lint typecheck test test-integration eval build-images
+.PHONY: help run install up down logs dev-api dev-worker dev-web migrate seed lint typecheck test test-integration eval eval-answers build-images
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -57,6 +57,9 @@ test-integration: ## Integration tests (requires RAAS_TEST_DATABASE_URL)
 eval: ## Retrieval eval (needs a migrated Postgres + Qdrant; ARGS="--embedder litellm --reranker tei")
 	uv run python -m raas_evals lint
 	uv run python -m raas_evals retrieval --check $(ARGS)
+
+eval-answers: ## Answer-quality eval (offline models by default; ARGS="--llm litellm --embedder litellm")
+	uv run python -m raas_evals answers --check $(ARGS)
 
 build-images: ## Build all Docker images locally
 	docker build -f deploy/docker/backend.Dockerfile -t raas-backend:local .

@@ -89,6 +89,21 @@ def test_offline_judge_grades_against_cited_passages_only() -> None:
     assert [c.support for c in invented.claims] == ["unsupported"]
 
 
+def test_offline_judge_requires_the_answer_to_cover_the_question() -> None:
+    # A faithful quote that answers a neighbouring question must not ground the Yes/No.
+    out = offline_judge(
+        JudgeInput(
+            question="Have you deployed post-quantum cryptography for data in transit?",
+            short_value="Yes",
+            answer=PASSAGE.text,
+            passages=[PASSAGE],
+            cited=["P1"],
+        )
+    )
+    assert [c.support for c in out.claims] == ["supported"]
+    assert not out.short_value_supported
+
+
 def test_offline_judge_flags_cited_exceptions() -> None:
     passage = PASSAGE.model_copy(update={"exception_noted": True})
     out = offline_judge(

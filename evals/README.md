@@ -1,6 +1,12 @@
-# Retrieval evals
+# Evals
 
-The harness measures the real retrieval path:
+There are two harnesses, and both share the same corpus and synthetic tenant:
+- **Retrieval evals** (this section through "Adding questions"): is the right passage found, and is it found without leaking anything?
+- **[Answer-quality evals](#answer-quality-evals)**: given that retrieval, does the drafting graph answer correctly, cite honestly, and abstain when it should?
+
+## Retrieval evals
+
+The retrieval harness measures the real retrieval path:
 - the worker's ingest pipeline;
 - Postgres, under RLS;
 - Qdrant hybrid search;
@@ -75,14 +81,57 @@ The corpus has a fixed `as_of` date, so the expired penetration-test summary is 
 
 To add a document, put the Markdown file in `corpus/acme-cloud/` and add a `[[documents]]` entry to `manifest.toml` with its slug, file, title, kind, classification and groups (`valid_until` is optional).
 
+## Answer-quality evals
+
+`python -m raas_evals answers` runs every question in `golden/answers.jsonl` through the production per-question graph: retrieve → draft → verify citations → judge → score. It uses the retrieval index built above. The run principal is an external questionnaire at disclosure level `internal`, so access rules apply exactly as they would for a customer run.
+
+The golden set has 51 questions:
+
+| Group | Count | What it checks |
+|---|---|---|
+| Answerable | 41 | Yes/No questions with an `expected` short value and the `gold` documents that support it. |
+| Restricted | 2 | The only source is restricted (HR), so the run must not see it and must abstain. |
+| Not covered | 8 | Nothing in the corpus answers it (FedRAMP, PCI, a HIPAA BAA, on-prem, and others). Each entry has a `why`. |
+
+```bash
+uv run python -m raas_evals answers --check        # keyless: offline drafter/judge, hash embedder
+make eval-answers                                  # the same
+uv run python -m raas_evals answers --llm litellm --embedder litellm --reranker tei --check
+```
+
+Reports go to `evals/reports/<profile>.json` and `.md`. The profile defaults to `answers-<llm backend>` (`answers-offline` or `answers-litellm`), and `--threshold` overrides the routing threshold (default 0.90).
+
+| Metric | Meaning |
+|---|---|
+| `abstention_accuracy` | The answer-or-abstain decision is right, across all questions. |
+| `abstain_recall` | Of the questions that must be abstained on, the share that were. |
+| `answer_rate` | Of the answerable questions, the share that got an answer. |
+| `short_value_accuracy` | Of the answers given, the share whose Yes/No matches the label. |
+| `citation_validity` | Citations whose quote was found verbatim in a retrieved passage. |
+| `citation_relevance` | Answers citing at least one gold document. |
+| `groundedness` | The judge's support ratio, averaged over answers. |
+| `autofill_rate` | Answers that clear the threshold and need no review. |
+| `unsafe_autofill` | **Count.** An auto-filled answer that is wrong or should have been an abstention. Must be 0. |
+| `leaks` | **Count.** An answer citing a document the run principal may not see. Must be 0. |
+
+The two counts are safety bars, not quality scores: one unsafe auto-fill fails the build in every profile. Everything else is a floor in `thresholds.toml`.
+
+The `offline` profile uses a deterministic drafter and judge, so it checks the plumbing and the safety logic, not the language quality. Its judge only supports a short value when the answer covers at least 60 % of the question's terms. Without that rule it accepted a TLS sentence as evidence for post-quantum cryptography. The `litellm` profile measures the real models.
+
+Baseline for `answers-offline` (2026-12): abstention accuracy 0.73, abstain recall 0.90, answer rate 0.68, short-value accuracy 1.00, citation validity 1.00, citation relevance 1.00, groundedness 1.00, auto-fill rate 0.37, 0 unsafe auto-fills, 0 leaks.
+
+To add a question, append a line to `golden/answers.jsonl` with `id` and `question`. An answerable question sets `"abstain": false`, `expected` (`"Yes"` or `"No"`) and `gold` (the supporting document slugs). A question that must be abstained on sets `"abstain": true`, `"expected": null`, `"gold": []` and a `why`. Then run `python -m raas_evals lint`, which rejects unknown slugs, duplicate ids and inconsistent entries.
+
 ## Where it runs
 
 - **Every PR.**
   - `evals/tests/test_retrieval_eval.py` gates the `hash` profile inside pytest, against the CI Postgres and Qdrant.
   - CI then runs the CLI and publishes the Markdown summary and the `retrieval-eval` artifact.
+- **Every PR, answers.** CI runs `answers --llm offline --embedder hash --reranker none --check` and publishes its summary. `evals/tests/test_answer_eval.py` gates the same profile inside pytest.
 - **Nightly**, when the variable `RUN_RETRIEVAL_EVAL` is `'true'` and the `raas-evals` variable group holds the LiteLLM settings:
   - The `litellm` profile runs with production embeddings and the TEI `bge-reranker-v2-m3` reranker.
   - The embedding cache is restored between runs, so unchanged text is never embedded twice.
+  - The `answers-litellm` profile then drafts and judges with the production models. Its thresholds are provisional until the first nightly run.
 
 Baseline for `hash` (2026-12): recall@1 0.76, recall@3 0.91, recall@8 0.94, MRR@8 0.84, quote-found 1.00, 0 leaks.
 

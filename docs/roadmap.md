@@ -9,6 +9,15 @@
 | **4. Flue & intelligence** | 11–12 | workbook-agent analysis of unknown layouts, DOCX export, consistency check, stale-answer detection, analytics, settings, skills (hipaa, pci, ai-governance) | ≥ 90 % structure accuracy on 20 unseen templates; no sandbox egress |
 | **5. GA hardening** | 13–14 | Per-tenant SSO, audit UI + WORM export, offboarding purge, load tests, ASVS L2, red-team, DR drill, runbooks, SLO alerts, billing | 99.5 % SLO under load; DR drill meets RPO/RTO |
 
+## Status (2026-12)
+
+- **Phase 0: done.**
+- **Phase 1: done.** On the keyless `hash` profile: recall@8 0.94, quote-found 1.00, 0 leaks.
+- **Phase 2: done in code; two exit criteria still to measure.**
+  - Shipped: CAIQ v4 parser and manual mapping, prepare_run with dedupe and budget reservation, the per-question LangGraph graph, the soc2/iso27001/caiq/gdpr skills, answer-library reuse with ACL inheritance, the SSE grid, the review queue with version guards, surgical XLSX export, provenance, and answer-quality evals.
+  - Verified: the export diff touches only target cells (golden test). A crashed attempt resumes and stalled jobs are retried by the watchdog (integration tests). On the offline profile the answer eval shows 0 unsafe auto-fills and 0 leaks.
+  - Not yet measured: the 300-question ≤ 30 min p95 at ≤ $35 target. That needs production model keys and a dev AKS run. It is the first job for the nightly `answers-litellm` profile.
+
 **Later:**
 - Portal autofill extension.
 - Trust Center.

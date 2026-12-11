@@ -105,6 +105,14 @@ stages:
                   --check --out $(Build.ArtifactStagingDirectory)/evals
               echo "##vso[task.uploadsummary]$(Build.ArtifactStagingDirectory)/evals/retrieval-hash.md"
             displayName: Retrieval eval report (keyless profile)
+          - bash: |
+              set -euo pipefail
+              RAAS_DATABASE_URL=postgresql+psycopg://raas_app:app-test-pw@localhost:5432/raas_test \
+              RAAS_QDRANT_URL=http://localhost:6333 RAAS_ENVIRONMENT=test \
+                uv run python -m raas_evals answers --llm offline --embedder hash --reranker none \
+                  --check --out $(Build.ArtifactStagingDirectory)/evals
+              echo "##vso[task.uploadsummary]$(Build.ArtifactStagingDirectory)/evals/answers-offline.md"
+            displayName: Answer-quality eval report (keyless profile)
           - publish: $(Build.ArtifactStagingDirectory)/evals
             artifact: retrieval-eval
             condition: succeededOrFailed()
