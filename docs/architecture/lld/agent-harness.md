@@ -111,6 +111,28 @@ Human review happens after the graph has finished, on the persisted answer versi
 - every model call: task, provider, served model, fallback attempts, cost
 - the total cost
 
+## Review and live progress (implemented in P2.4)
+- **Queue.** `GET /review-tasks?status=open&questionnaire_id=&group=` lists routed answers. Each item carries the question, the questionnaire, the reasons, and the answer it was routed with. They are ordered by due date, then question order.
+- **Actions.** `POST /questions/{id}/review {action, expected_version, note?, short_value?, answer_text?}`. Admins, knowledge managers, editors and reviewers may review.
+
+  | Action | Allowed from | Result |
+  |---|---|---|
+  | `approve` | ready, needs_review | approved |
+  | `edit` | any but queued/drafting | a new `source="human"` version; the short value is checked against the allowed values; citations are kept by default; approved |
+  | `reject` | ready, needs_review, approved | rejected; a note is required. A rerun with `scope=all` redrafts it |
+  | `skip` | any but queued/drafting | skipped |
+
+- **Resume guard.** An action applies only if the question is still on `expected_version` and is not being drafted. Otherwise it is a **409**, so a stale screen, a double click or a Slack retry never approves an unseen answer. Open review tasks are resolved (current version) or superseded (older versions) in the same transaction, and every action is audited.
+- **Bulk approve.** `POST /questionnaires/{id}/approve {items:[{question_id, expected_version}]}` applies each item in a savepoint. It returns the approved ids and the conflicts.
+- **Questionnaire status** follows review. Once every question is approved or skipped it becomes `completed`, which allows export. It returns to `in_review` if one is reopened.
+- **The grid's data.** `GET /questionnaires/{id}/questions` includes each question's current answer summary: short value, text, confidence, flags, and citation counts.
+- **Live progress (SSE).** `GET /questionnaires/{id}/events` streams from `run_events`:
+  - The event id is the SSE id. Resume with `Last-Event-ID` or `?after=`.
+  - Postgres is polled every second, with a short session per poll. There is a heartbeat every 15 s, and the stream closes after 5 min with a `retry` hint.
+  - `follow=false` returns the backlog and closes.
+  - Events: `uploaded`, `analyzed`, `mapped`, `run_started`, `question_started`, `question_answered`, `question_failed`, `question_reviewed`, `run_finished`, `questionnaire_completed`.
+  - This needs no Redis: events commit in the same transaction as the change they report, so a client can never see an event for a change that rolled back.
+
 ## Confidence (v1 implemented in P2.3: `raas_core.answering.confidence`)
 - **v1 (heuristic, uncalibrated).** A logistic over:
   - bias −4

@@ -27,7 +27,7 @@ from raas_api.deps import ContextDep, SessionDep, require_roles
 from raas_api.problems import Problem
 from raas_core import audit, storage
 from raas_core.jobs import Queue, enqueue
-from raas_core.models import Question, Questionnaire
+from raas_core.models import Answer, Question, Questionnaire
 from raas_core.questionnaires.events import emit
 from raas_core.questionnaires.grid import Grid
 from raas_core.questionnaires.structure import (
@@ -90,6 +90,32 @@ class QuestionnaireOut(BaseModel):
     updated_at: datetime
 
 
+class AnswerSummary(BaseModel):
+    version: int
+    source: str
+    short_value: str | None
+    answer_text: str
+    confidence: float | None
+    flags: list[str]
+    citations: int
+    valid_citations: int
+
+
+def summary(a: Answer | None) -> AnswerSummary | None:
+    if a is None:
+        return None
+    return AnswerSummary(
+        version=a.version,
+        source=a.source,
+        short_value=a.short_value,
+        answer_text=a.answer_text,
+        confidence=float(a.confidence) if a.confidence is not None else None,
+        flags=list(a.flags),
+        citations=len(a.citations),
+        valid_citations=sum(1 for c in a.citations if c.get("valid")),
+    )
+
+
 class QuestionOut(BaseModel):
     id: uuid.UUID
     ordinal: int
@@ -102,6 +128,8 @@ class QuestionOut(BaseModel):
     status: str
     confidence: float | None
     answer_version: int
+    error: str | None = None
+    answer: AnswerSummary | None = None
 
 
 class StructureOut(BaseModel):
@@ -160,7 +188,7 @@ def _out(q: Questionnaire, totals: Totals) -> QuestionnaireOut:
     )
 
 
-def question_out(q: Question) -> QuestionOut:
+def question_out(q: Question, answer: Answer | None = None) -> QuestionOut:
     return QuestionOut(
         id=q.id,
         ordinal=q.ordinal,
@@ -173,6 +201,8 @@ def question_out(q: Question) -> QuestionOut:
         status=q.status,
         confidence=float(q.confidence) if q.confidence is not None else None,
         answer_version=q.answer_version,
+        error=q.error,
+        answer=summary(answer),
     )
 
 
@@ -396,11 +426,18 @@ async def list_questions(
     status: str | None = None,
 ) -> list[QuestionOut]:
     await get_questionnaire(session, questionnaire_id)
-    query = select(Question).where(Question.questionnaire_id == questionnaire_id)
+    query = (
+        select(Question, Answer)
+        .outerjoin(
+            Answer,
+            (Answer.question_id == Question.id) & (Answer.version == Question.answer_version),
+        )
+        .where(Question.questionnaire_id == questionnaire_id)
+    )
     if status:
         query = query.where(Question.status == status)
-    rows = (await session.execute(query.order_by(Question.ordinal))).scalars()
-    return [question_out(r) for r in rows]
+    rows = await session.execute(query.order_by(Question.ordinal))
+    return [question_out(q, a) for q, a in rows]
 
 
 @router.delete("/{questionnaire_id}", status_code=204)

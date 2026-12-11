@@ -212,3 +212,66 @@ def index_chunks():  # type: ignore[no-untyped-def]
         return doc_id, chunk_ids
 
     return _index
+
+
+# ---- Questionnaire run, review and export integration tests (apps/api/tests) ---------------
+DRAFTING_AES = "Customer data is encrypted at rest using AES-256 with keys held in Azure Key Vault."
+
+
+@pytest.fixture
+def drafting_blobs(tmp_path: Path):  # type: ignore[no-untyped-def]
+    from raas_core import storage
+    from raas_core.storage import LocalBlobStore
+
+    store = LocalBlobStore(tmp_path / "blobs")
+    storage.set_blob_store(store)
+    yield store
+    storage.set_blob_store(None)
+
+
+@pytest.fixture
+async def drafting_env(drafting_blobs):  # type: ignore[no-untyped-def]
+    """Seeded tenant, empty library and questionnaires, in-memory Qdrant, offline models."""
+    from sqlalchemy import text
+
+    from raas_api.seed import ACME_TENANT_ID, _seed
+    from raas_core import db, embeddings
+    from raas_core.embeddings import HashEmbedder
+    from raas_core.llm import client as llm
+    from raas_core.retrieval import rerank, vectorstore
+    from raas_core.retrieval.vectorstore import create_vector_store
+    from raas_core.settings import Settings, get_settings
+
+    async with db.tenant_session(ACME_TENANT_ID) as session:
+        await _seed(session)
+        await session.execute(text("DELETE FROM documents"))
+        await session.execute(text("DELETE FROM questionnaires"))
+        await session.commit()
+    async with db.unscoped_session() as session:
+        await session.execute(text("DELETE FROM procrastinate_jobs"))
+        await session.commit()
+    dim = get_settings().embedding_dim
+    store = await create_vector_store(Settings(qdrant_url=":memory:", embedding_dim=dim)).ready()
+    vectorstore.set_vector_store(store)
+    embeddings.set_embedder(HashEmbedder(dim))
+    rerank.set_reranker(rerank.NoopReranker())
+    llm.set_llm_client(llm.LLMClient(Settings(llm_backend="offline")))
+    yield store
+    vectorstore.set_vector_store(None)
+    embeddings.set_embedder(None)
+    rerank.set_reranker(None)
+    llm.set_llm_client(None)
+    await store.close()
+
+
+@pytest.fixture
+async def drafting_client(drafting_env, index_chunks):  # type: ignore[no-untyped-def]
+    import httpx
+
+    from raas_api.main import create_app
+    from raas_api.seed import ACME_TENANT_ID
+
+    await index_chunks(drafting_env, ACME_TENANT_ID, [DRAFTING_AES], title="Crypto")
+    transport = httpx.ASGITransport(app=create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
