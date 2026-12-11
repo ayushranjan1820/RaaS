@@ -1,26 +1,50 @@
 # LLD — AI Gateway & MCP Gateway
 
 ## LLMClient (`raas_core.llm`)
-All LLM traffic goes through `LLMClient`. It is the only module allowed to import provider SDKs (enforced by import-linter).
+All chat-model traffic goes through `LLMClient`. `raas_core.llm` is the only package that imports provider SDKs; an import-linter contract enforces this. Embeddings go through `raas_core.embeddings` (the same LiteLLM proxy).
 
-**What it does:**
-- **Aliases:** resolves `drafter`, `judge`, `fast`, `embed` and `vision` through the tenant's model policy. For example, an "Azure-only" policy routes Claude through Microsoft Foundry, or removes it.
-- **Provider SDKs:**
-  - `anthropic` SDK → LiteLLM's Anthropic pass-through. This keeps `output_config.format`, prompt caching and refusal fallbacks working.
-  - `openai` SDK → LiteLLM's OpenAI endpoint, which serves Azure OpenAI deployments and OpenAI.
-- **Fallback:** cross-provider fallback is implemented here, because LiteLLM pass-through routes do not apply its router fallbacks.
-- **Budgets:**
-  - Each call checks the `usage_ledger` reservation first, so an over-budget tenant gets a hard stop.
-  - Actual usage is written to the ledger after every call.
-- **Telemetry:** emits OTel GenAI spans with model, token counts, cache hits and cost.
+**Calls are typed tasks.** A `Task` declares:
+- an input model and an output model; the output model becomes a closed JSON Schema;
+- byte-stable system blocks, with the last block as the prompt-cache breakpoint;
+- the per-call user message, which comes last;
+- a deterministic `offline()` implementation.
 
-| Alias | Default | Fallback |
+The first task is `draft_answer` (`raas_core.answering`).
+
+**Per call, the client:**
+1. **Resolves routes.** The task's alias is resolved through the tenant's model policy (`standard` | `azure_only`) into ordered routes (`catalog.ROUTES`).
+2. **Checks the budget.** Before each attempt, it asks the `Budget` whether the attempt's *worst case* still fits: all input uncached and the full `max_tokens` of output. A `BudgetExceededError` is a hard stop and never falls back.
+3. **Sends one structured-output request:**
+   - **Claude:** through the `anthropic` SDK to LiteLLM's Anthropic pass-through (`{litellm}/anthropic`). The request carries `output_config.format` (JSON schema) and explicit `effort`, and caches the system prompt. Thinking stays adaptive, and `temperature` is never sent. Opus and Sonnet routes add server-side refusal fallbacks (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). `RAAS_LLM_ANTHROPIC_SERVER_FALLBACKS=false` turns them off if LiteLLM does not forward the beta header.
+   - **Azure OpenAI and OpenAI:** through the `openai` SDK to LiteLLM's `/v1` endpoint, with strict `json_schema` output.
+4. **Falls back.** The client moves to the next route when an attempt:
+   - is refused (`stop_reason == "refusal"`, a `refusal` message or the content filter);
+   - fails with a 5xx, 429 or connection error, after the SDK's own retries;
+   - is rejected with a 4xx;
+   - returns output that fails schema validation;
+   - is truncated.
+   The failed attempt is still recorded in the budget, because refused and truncated calls are billed.
+5. **Validates and records.** Output is validated strictly with Pydantic. A task's `validate` can add rules, for example that `short_value` must be an allowed value. The actual cost is recorded from the response's usage, including cache reads and writes. Prices are in `catalog.PRICES`, and `RAAS_LLM_PRICE_OVERRIDES` sets the Azure contract prices. Unknown models are priced like Opus, so budget checks err on the safe side.
+
+**Budgets** (`raas_core.llm.budget.LedgerBudget`):
+- The cap applies to a window: a questionnaire run (`run_id`), or for the playground, the tenant's spend since UTC midnight with `purpose="playground"` (`RAAS_PLAYGROUND_DAILY_BUDGET_USD`).
+- Each check and each record runs in its own short transaction, so concurrent workers see each other's spend.
+- The check is not a lock. N workers racing at the cap can overshoot it by up to N attempts' worth, which is why runs reserve their estimate up front (`reserve`/`release`, Phase 2.3).
+- `usage_ledger` is append-only for the app role.
+
+**Offline backend.** `RAAS_LLM_BACKEND=offline` runs each task's `offline()`. For drafting, that is an extractive stand-in that quotes the passage sentence best matching the question, or abstains. It needs no keys and is fully deterministic, so local runs, CI and e2e use it. Settings refuse it in shared environments.
+
+**Logging.** Logs carry the task, model, token counts, cached tokens, cost and latency. They never carry prompt or output text. The OTel GenAI spans arrive with the telemetry module.
+
+| Alias | `standard` policy | `azure_only` policy |
 |---|---|---|
-| `drafter` | `claude-opus-5-5` (explicit effort) | Azure OpenAI flagship |
-| `judge` | Azure OpenAI flagship or `claude-sonnet-5-5`; always a different family from the drafter | the other one |
-| `fast` | `claude-haiku-5-5` | Azure OpenAI mini |
-| `embed` | Azure `text-embedding-3-large` (1536) | — |
-| `vision` | Claude / Azure OpenAI vision | the other one |
+| `drafter` | `claude-opus-5-5` (effort `medium`, server fallbacks) → `azure-chat-flagship` | `azure-chat-flagship` |
+| `judge` | `azure-chat-flagship` → `claude-sonnet-5-5`; always a different family from the drafter's first route | `azure-chat-flagship` (same family as the drafter; the judge prompt differs and confidence weights it lower) |
+| `fast` | `claude-haiku-5-5` (effort `low`) → `azure-chat-mini` | `azure-chat-mini` → `azure-chat-flagship` |
+| `embed` | Azure `text-embedding-3-large` (1536) via `raas_core.embeddings` | same |
+| `vision` | arrives with diagram captioning | |
+
+Claude on Microsoft Foundry is the planned route for `azure_only` tenants who allow Claude. It needs a Foundry deployment in LiteLLM and a third policy.
 
 ## LiteLLM Proxy
 - **Deployment:** its own deployment with its own `litellm` database. Migrations run as a Job; auto-migrate is off in prod.

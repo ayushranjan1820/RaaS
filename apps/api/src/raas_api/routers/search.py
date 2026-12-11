@@ -87,7 +87,7 @@ def _classification(value: int) -> ClassificationName:
     return Classification(value).name.lower()  # type: ignore[return-value]
 
 
-def _hit(c: RetrievedChunk) -> SearchHit:
+def to_hit(c: RetrievedChunk) -> SearchHit:
     return SearchHit(
         chunk_id=c.chunk_id,
         document_id=c.document_id,
@@ -128,22 +128,42 @@ async def _disclosable_groups(session: AsyncSession, ctx: TenantContext) -> list
     return [str(g) for g in groups]
 
 
-@router.post("/search", response_model=SearchOut)
-async def search(body: SearchIn, ctx: ContextDep, session: SessionDep) -> SearchOut:
-    started = time.perf_counter()
+async def viewer_scope(
+    session: AsyncSession,
+    ctx: TenantContext,
+    *,
+    external: bool = False,
+    max_classification: ClassificationName | None = None,
+    document_ids: list[uuid.UUID] | None = None,
+    kinds: list[str] | None = None,
+) -> AccessScope:
+    """What the signed-in user may retrieve; `external` narrows it to a questionnaire's view."""
     curator = ctx.has_any(Role.ADMIN, Role.KNOWLEDGE_MANAGER)
-    scope = AccessScope.for_viewer(
+    return AccessScope.for_viewer(
         ctx.tenant_id,
         curator=curator,
         member_groups=[] if curator else await _member_groups(session, ctx),
     ).narrowed(
         max_classification=(
-            Classification.parse(body.max_classification) if body.max_classification else None
+            Classification.parse(max_classification) if max_classification else None
         ),
-        groups=await _disclosable_groups(session, ctx) if body.external else None,
+        groups=await _disclosable_groups(session, ctx) if external else None,
+        document_ids=document_ids,
+        kinds=kinds,
+        exclude_expired=external,
+    )
+
+
+@router.post("/search", response_model=SearchOut)
+async def search(body: SearchIn, ctx: ContextDep, session: SessionDep) -> SearchOut:
+    started = time.perf_counter()
+    scope = await viewer_scope(
+        session,
+        ctx,
+        external=body.external,
+        max_classification=body.max_classification,
         document_ids=body.document_ids,
         kinds=body.kinds,
-        exclude_expired=body.external,
     )
     try:
         result = await retrieval_service().search(session, scope, body.query, limit=body.limit)
@@ -164,7 +184,7 @@ async def search(body: SearchIn, ctx: ContextDep, session: SessionDep) -> Search
     )
     return SearchOut(
         query=body.query,
-        results=[_hit(c) for c in result.chunks],
+        results=[to_hit(c) for c in result.chunks],
         reranked=result.reranked,
         candidates=result.candidates,
         took_ms=took,

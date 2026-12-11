@@ -15,6 +15,7 @@ x-backend-env: &backend-env
   RAAS_LITELLM_BASE_URL: http://litellm:4000
   # Keyless defaults; use litellm (with provider keys) and clamav (`--profile scan`) to test those.
   RAAS_EMBEDDING_BACKEND: ${RAAS_EMBEDDING_BACKEND:-hash}
+  RAAS_LLM_BACKEND: ${RAAS_LLM_BACKEND:-offline}
   RAAS_MALWARE_SCANNER: ${RAAS_MALWARE_SCANNER:-none}
   RAAS_CLAMAV_HOST: clamav
   # Cross-encoder reranking: "tei" with `--profile rerank` (CPU, slow but real), else fused order.

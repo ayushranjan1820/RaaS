@@ -81,6 +81,7 @@ filterwarnings = ["ignore:Payload indexes have no effect in the local Qdrant:Use
 
 [tool.importlinter]
 root_packages = ["raas_core", "raas_api", "raas_worker", "raas_evals"]
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "raas_core is a leaf: it never imports the services built on it"
@@ -104,3 +105,20 @@ forbidden_modules = ["raas_api"]
 name = "The API and the workers are independent of each other"
 type = "independence"
 modules = ["raas_api", "raas_worker"]
+
+[[tool.importlinter.contracts]]
+name = "Only raas_core.llm imports model-provider SDKs"
+type = "forbidden"
+source_modules = [
+    "raas_api",
+    "raas_worker",
+    "raas_evals",
+    "raas_core.answering",
+    "raas_core.retrieval",
+    "raas_core.db",
+    "raas_core.models",
+    "raas_core.embeddings",
+]
+forbidden_modules = ["anthropic", "openai"]
+# Going through raas_core.llm is the point; only direct imports are forbidden.
+allow_indirect_imports = true

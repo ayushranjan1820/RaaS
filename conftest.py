@@ -26,6 +26,8 @@ PASSWORDS = {"migrator": "migrator-test-pw", "app": "app-test-pw", "ops": "ops-t
 os.environ.setdefault("RAAS_ENVIRONMENT", "test")
 os.environ.setdefault("RAAS_AUTH_DEV_MODE", "true")
 os.environ.setdefault("RAAS_DEV_AUTH_SECRET", "test-only-dev-auth-secret-0123456789abcdef")
+# Model calls run the deterministic offline drafter unless a test injects its own providers.
+os.environ.setdefault("RAAS_LLM_BACKEND", "offline")
 
 
 def _role_url(role: str, password: str) -> str:

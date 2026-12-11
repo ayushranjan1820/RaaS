@@ -207,11 +207,12 @@ def launcher_overrides(args: argparse.Namespace) -> dict[str, str]:
 
 def launcher_defaults(args: argparse.Namespace) -> dict[str, str]:
     """Lowest-precedence values: anything in .env or the shell wins over these."""
-    # Keyless local runs: deterministic embeddings, no malware scanner, no reranker. Override
-    # in .env (e.g. RAAS_EMBEDDING_BACKEND=litellm, RAAS_MALWARE_SCANNER=clamav,
-    # RAAS_RERANKER_BACKEND=tei).
+    # Keyless local runs: deterministic embeddings, the offline drafter, no malware scanner, no
+    # reranker. Override in .env (e.g. RAAS_EMBEDDING_BACKEND=litellm, RAAS_LLM_BACKEND=litellm,
+    # RAAS_MALWARE_SCANNER=clamav, RAAS_RERANKER_BACKEND=tei).
     defaults: dict[str, str] = {
         "RAAS_EMBEDDING_BACKEND": "hash",
+        "RAAS_LLM_BACKEND": "offline",
         "RAAS_MALWARE_SCANNER": "none",
         "RAAS_RERANKER_BACKEND": "none",
     }

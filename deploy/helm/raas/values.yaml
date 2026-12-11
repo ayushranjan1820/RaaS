@@ -44,6 +44,11 @@ config:
   RAAS_BLOB_CONTAINER: documents
   RAAS_LITELLM_BASE_URL: http://litellm.raas-platform.svc.cluster.local:4000
   RAAS_EMBEDDING_BACKEND: litellm
+  RAAS_LLM_BACKEND: litellm
+  RAAS_LLM_DEFAULT_POLICY: standard   # azure_only keeps every model call on Azure OpenAI
+  RAAS_LLM_ANTHROPIC_SERVER_FALLBACKS: "true"
+  RAAS_PLAYGROUND_DAILY_BUDGET_USD: "10"
+  # RAAS_LLM_PRICE_OVERRIDES: '{"azure-chat-flagship": [2.5, 10, 1.25]}'  # your Azure contract
   RAAS_EMBEDDING_MODEL: text-embedding-3-large
   RAAS_EMBEDDING_DIM: "1536"
   RAAS_MALWARE_SCANNER: defender   # verdict read from the blob index tag Defender writes

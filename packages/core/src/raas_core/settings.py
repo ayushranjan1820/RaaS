@@ -51,6 +51,21 @@ class Settings(BaseSettings):
     litellm_base_url: str = "http://localhost:4000"
     litellm_api_key: SecretStr | None = None
 
+    # Chat models (raas_core.llm). "litellm" calls Claude through LiteLLM's Anthropic
+    # pass-through and Azure OpenAI / OpenAI through its OpenAI-compatible endpoint; "offline" is
+    # a deterministic extractive stand-in (no model) for tests and keyless local dev only.
+    llm_backend: Literal["litellm", "offline"] = "litellm"
+    # "standard" (Claude first, Azure OpenAI fallback) or "azure_only"; tenant settings override.
+    llm_default_policy: Literal["standard", "azure_only"] = "standard"
+    llm_timeout_seconds: float = 180.0
+    llm_max_retries: int = 2
+    # Server-side refusal fallbacks on Claude (needs LiteLLM to forward the beta header).
+    llm_anthropic_server_fallbacks: bool = True
+    # USD per million tokens, overriding the built-in table: {"model": [input, output, cached]}.
+    llm_price_overrides: dict[str, tuple[float, float, float]] = Field(default_factory=dict)
+    # Spend cap for ad-hoc drafting outside questionnaire runs (playground), per tenant per day.
+    playground_daily_budget_usd: float = 10.0
+
     # Embeddings: "litellm" calls LiteLLM's `text-embedding-3-large` deployment at 1536 dims;
     # "hash" is a deterministic offline embedder for tests and keyless local dev only.
     embedding_backend: Literal["litellm", "hash"] = "litellm"
@@ -97,6 +112,8 @@ class Settings(BaseSettings):
             raise ValueError("Shared environments use Entra ID for blob storage, not account keys")
         if shared and self.embedding_backend == "hash":
             raise ValueError("RAAS_EMBEDDING_BACKEND=hash is only allowed in local or test")
+        if shared and self.llm_backend == "offline":
+            raise ValueError("RAAS_LLM_BACKEND=offline is only allowed in local or test")
         if shared and self.malware_scanner == "none":
             raise ValueError("Malware scanning cannot be disabled in shared environments")
         return self

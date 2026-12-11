@@ -37,7 +37,12 @@ def test_shared_environments_refuse_offline_embeddings_and_disabled_scanning() -
     with pytest.raises(ValidationError, match="EMBEDDING_BACKEND=hash"):
         Settings(environment=Environment.STAGING, auth_dev_mode=False, embedding_backend="hash")
     with pytest.raises(ValidationError, match="Malware scanning"):
-        Settings(environment=Environment.PROD, auth_dev_mode=False, malware_scanner="none")
+        Settings(
+            environment=Environment.PROD,
+            auth_dev_mode=False,
+            llm_backend="litellm",
+            malware_scanner="none",
+        )
     local = Settings(
         environment=Environment.LOCAL, embedding_backend="hash", malware_scanner="none"
     )
