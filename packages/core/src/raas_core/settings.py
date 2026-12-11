@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     llm_price_overrides: dict[str, tuple[float, float, float]] = Field(default_factory=dict)
     # Spend cap for ad-hoc drafting outside questionnaire runs (playground), per tenant per day.
     playground_daily_budget_usd: float = 10.0
+    # Questionnaire runs: drafted questions in flight per worker, and the largest budget a
+    # single run may reserve.
+    run_concurrency: int = Field(default=32, ge=1, le=256)
+    max_run_budget_usd: float = 200.0
 
     # Embeddings: "litellm" calls LiteLLM's `text-embedding-3-large` deployment at 1536 dims;
     # "hash" is a deterministic offline embedder for tests and keyless local dev only.

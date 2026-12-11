@@ -6,7 +6,7 @@
 |---|---|---|
 | `ingest` | file-worker | scan, parse, chunk, embed, upsert; `questionnaire.analyze` |
 | `export` | file-worker | XLSX OOXML patch, DOCX write, evidence pack |
-| `agent` | agent-worker | prepare_run, answer_question, consistency_check, resume_question |
+| `agent` | agent-worker | `run.answer_question` (P2.3); later: consistency_check |
 | `maintenance` | agent-worker (periodic) | watchdog, stale-answer scan, library re-validation (Batches API), retention purge |
 
 **How jobs are run safely:**
@@ -40,54 +40,91 @@
 
    The user always confirms. Detection only proposes. Unknown layouts are handed to workbook-agent in Phase 4.
 
-## Run orchestration
+## Run orchestration (implemented in P2.3: `raas_core.questionnaires.runs`)
 1. **Structure** (above): a deterministic parser for known templates, workbook-agent `/v1/analyze` for unknown layouts (Phase 4), and manual mapping always available.
-2. **`prepare_run`.**
-   - Create the questions.
-   - Dedupe-cluster on answer format + section + embedding similarity.
-   - Show a cost estimate and take a `usage_ledger` reservation.
-3. **Fan out `answer_question`.**
-   - Per-tenant concurrency of 32–48, sized to the Anthropic and Azure TPM quota.
-   - A Postgres completion counter tracks progress; there are no chords.
-4. **`consistency_check`** per topic, using the `judge` model.
-5. **Review**, then **`export`** once every question is approved or skipped.
+2. **Estimate.** `GET /questionnaires/{id}/estimate?scope=unanswered|all` returns:
+   - questions and unique questions (after clustering)
+   - per-question and total USD, priced from the policy's first drafter and judge routes
+   - a suggested budget (1.5 × the estimate, at least $0.50) and a time guess
 
-## Per-question graph (LangGraph)
-- Thread = `question_id`.
-- `durability="exit"`: a crashed question simply re-runs, for about 1 minute and $0.10.
-- State holds IDs only, never chunk text.
+   The token assumptions are 7k in / 1.8k out for the draft and 5k / 0.6k for the judge, ×1.25 for redrafts. That is about $0.10 a question on the standard policy, so a 300-question CAIQ comes to about $30, inside the $35 target.
+3. **Start.** `POST /questionnaires/{id}/runs {scope, question_ids?, budget_usd?}` runs in **one transaction** with the questionnaire row locked:
+   - Checks the questionnaire is `ready`, `in_review` or `completed`.
+   - Selects questions by scope. `unanswered` = pending or failed. `all` adds ready, needs_review and rejected. Approved answers are never overwritten.
+   - Checks the budget is at least the estimate and at most `RAAS_MAX_RUN_BUDGET_USD`.
+   - Inserts the `runs` row, plus a `usage_ledger` **reservation** for the budget.
+   - Clusters duplicates (same normalised text and answer format). The lowest ordinal leads.
+   - Marks the questions `queued` and sets the questionnaire `running`.
+   - Enqueues one `run.answer_question` job per cluster leader on the `agent` queue (`queueing_lock=answer:{run}:{question}`) and emits `run_started`.
 
+   Embedding-similarity clustering waits for library reuse (P2.6), because a near-duplicate needs the same equivalence check as a library match.
+4. **Answer** (worker, `raas_worker.agent`), in three steps:
+   1. **Claim:** lock the question. Skip unless its run is `running` and the question is `queued`, or `drafting` (this job's own crashed attempt resuming). Mark it `drafting`.
+   2. **Graph:** run it with no locks held.
+   3. **Persist:** lock again; write the next `answers` version with provenance; open a `review_tasks` row when it needs a human; copy the answer to queued cluster followers (`provenance.copied_from`); emit `question_answered`; bump the run counter.
+5. **Completion counter**, not chords. `count_finished` runs `UPDATE runs SET completed = completed + n … WHERE status = 'running' RETURNING`. The update that reaches `total` does three things:
+   - closes the run (`completed`)
+   - releases the unspent reservation (`release` row = budget − actual spend)
+   - moves the questionnaire to `in_review` and emits `run_finished`
+6. **Cancel.** `POST /runs/{id}/cancel` puts queued questions back to `pending`, closes the run as `cancelled`, releases the unspent budget, and returns the questionnaire to `ready` (or to `in_review` if some answers exist). Jobs already queued find their run closed and exit without writing. A question already drafting keeps its answer, but it no longer counts towards the run.
+7. **Failure classes** (`run.answer_question`):
+
+   | Failure | Effect |
+   |---|---|
+   | Budget cap hit | The question (and its followers) fail at once with the reason, and still count towards completion |
+   | Refusal on every route | Same as budget cap |
+   | Unexpected exception | Same as budget cap (it is a bug, not something to retry blindly) |
+   | Providers or retrieval unavailable | Retried with exponential backoff, up to 4 attempts; the last one fails the question |
+   | Worker crash | Procrastinate's stalled-job retry re-runs the same job; the claim resumes from `drafting` |
+
+8. **Later steps:** `consistency_check` per topic using the `judge` model (Phase 4); review (P2.4); `export` once every question is approved or skipped (P2.5).
+
+Concurrency is per worker pod (`procrastinate worker --concurrency=32`, in step with `RAAS_RUN_CONCURRENCY`). KEDA scales pods on `agent` queue depth. Size the total to the Anthropic and Azure TPM quota.
+
+## Per-question graph (LangGraph, implemented in P2.3: `raas_worker.agent.graph`)
 ```
-load_context → select_skills → library_lookup ─┬─(equivalent & fresh)→ adapt_library_answer ─┐
-                                               └→ retrieve → plan_verification → live_verify ┤
-                                                                                             ▼
-             finalize ◄─ apply_review ◄─ await_review(interrupt) ◄─ create_review_task ◄─ route ◄─ score_confidence ◄─ judge_groundedness ◄─ verify_citations ◄─ draft
-                ▲                                                                       │
-                └──────────────────────────────── (≥ threshold) ready ──────────────────┘
+START → retrieve → draft → judge → score ─┬─(passed, abstained, or 2 drafts)→ END
+                     ▲                    │
+                     └──── redraft ◄──────┘ (invalid citation | support < 0.5 | unsupported short value)
 ```
+- **retrieve:** `RetrievalService` with the **run as principal** (`AccessScope.for_disclosure`): the questionnaire's disclosure level, the tenant's disclosable groups, and expired sources excluded. It takes the question plus a section-prefixed rewrite and keeps the top 8.
+- **draft:** the `drafter` alias with structured output (`DraftTask`). `short_value` is an enum of the cell's allowed values. Citations are a passage ref plus a verbatim quote, verified deterministically against the retrieved chunks. An abstention (`insufficient_evidence`) is never redrafted.
+- **judge:** the `judge` alias, a different model family (`JudgeTask`). It grades each claim as supported, partial or unsupported against the passages, and also returns `short_value_supported` and `contradiction`, which covers undisclosed exceptions. Offline it falls back to deterministic token overlap.
+- **redraft:** at most one. The verifier's and judge's findings go back to the drafter as `<guidance>`.
+- **score:** see Confidence below.
 
-**Node rules:**
-- **`draft`** uses the `drafter` alias with structured output (`output_config.format`). The output contains:
-  - `short_value`, constrained to the question's `allowed_values`
-  - a narrative
-  - citations
-  - evidence references
-  - assumptions
-  - an `insufficient_evidence` flag
-- **Redraft:** at most one, using feedback from the verifier and judge.
-- **Side effects only before an interrupt.** `create_review_task` posts the Slack card *before* `interrupt()`, because the interrupting node re-runs from the top on resume. `review_tasks` is unique on `(question_id, answer_version)`.
-- **Resume guard.** Before resuming, the api verifies the thread is paused on the expected answer version. This protects against double-clicks and Slack retries.
-- **Graph versioning.** Thread metadata stores `graph_version`. If it doesn't match the deployed graph, the question is rebuilt from the persisted `answers` row.
-- **`finalize`** persists the answer version, writes back to the library if enabled, and calls `delete_thread`.
+**Design choice: no checkpointer, no `interrupt()`.** The graph is pure computation: it reads and calls models, and only `persist` writes. Durability comes from the job, not from a checkpoint:
+- A crashed question re-runs from the start, for about a minute and $0.10.
+- No half-written checkpoint is ever resumed across a deploy that changed the graph.
+- `graph_version` is recorded on the run and in each answer's provenance.
 
-## Confidence
-- **v1 (heuristic).** A weighted logistic over:
-  - rerank top score
-  - library equivalence
-  - citation validity
-  - the judge's support ratio
-  - live-evidence agreement
-  - the `insufficient_evidence` flag
+Human review happens after the graph has finished, on the persisted answer version, so nothing has to pause inside it. P2.4's resume guard is therefore an optimistic version check on review actions: a review applies only if the question is still on the answer version the reviewer saw. `review_tasks` is unique on `(question_id, answer_version)`, so a duplicate click or a Slack retry is a no-op.
+
+**Nodes still to come:**
+- `select_skills` and `library_lookup` / `adapt_library_answer` (P2.6)
+- `plan_verification` and `live_verify` (Phase 3)
+
+**Provenance** (`answers.provenance`, no prompt text):
+- the graph version and number of drafts
+- the queries and the retrieval set (chunk ids, versions, scores)
+- the judge's verdict and the review reasons
+- every model call: task, provider, served model, fallback attempts, cost
+- the total cost
+
+## Confidence (v1 implemented in P2.3: `raas_core.answering.confidence`)
+- **v1 (heuristic, uncalibrated).** A logistic over:
+  - bias −4
+  - rerank top score ×2 (neutral 0.5 without a reranker)
+  - citation validity ×3
+  - judge support ratio ×3.5
+  - abstained −3
+  - SOC 2 exception −1.5
+  - expired source −1
+  - contradiction −2
+
+  A grounded, fully cited answer scores about 0.97; partial support about 0.85; an abstention about 0.
+- **Hard rules** route to review whatever the score: `insufficient_evidence`, `invalid_citation`, `uncited`, `soc2_exception`, `expired_source`, `contradiction`, `unsupported_short_value`. Below the tenant threshold adds `low_confidence`.
+- **Later signals:** library equivalence (P2.6) and live-evidence agreement (Phase 3) join the logistic.
 - **v2 (calibrated).** Isotonic regression fitted on about 500 reviewed answers (approved-unchanged vs edited). ECE is tracked.
 - **Defaults until v2 ships:**
   - Threshold 0.90. It is a routing knob, not a probability.

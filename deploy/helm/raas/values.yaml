@@ -48,6 +48,8 @@ config:
   RAAS_LLM_DEFAULT_POLICY: standard   # azure_only keeps every model call on Azure OpenAI
   RAAS_LLM_ANTHROPIC_SERVER_FALLBACKS: "true"
   RAAS_PLAYGROUND_DAILY_BUDGET_USD: "10"
+  RAAS_RUN_CONCURRENCY: "32"
+  RAAS_MAX_RUN_BUDGET_USD: "200"
   # RAAS_LLM_PRICE_OVERRIDES: '{"azure-chat-flagship": [2.5, 10, 1.25]}'  # your Azure contract
   RAAS_EMBEDDING_MODEL: text-embedding-3-large
   RAAS_EMBEDDING_DIM: "1536"
@@ -154,7 +156,8 @@ components:
     enabled: true
     image: backend
     # Phase 0 runs every queue here; Phase 1 moves ingest/export to the hardened file-worker.
-    command: [procrastinate, --app=raas_worker.app.app, worker]
+    # Drafted questions in flight per pod; keep in step with RAAS_RUN_CONCURRENCY.
+    command: [procrastinate, --app=raas_worker.app.app, worker, --concurrency=32]
     args: []
     replicas: 1
     useConfig: true

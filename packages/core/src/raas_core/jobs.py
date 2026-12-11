@@ -34,6 +34,7 @@ app = App(
         "raas_worker.tasks",
         "raas_worker.ingest.tasks",
         "raas_worker.questionnaires.tasks",
+        "raas_worker.agent.tasks",
     ],
 )
 

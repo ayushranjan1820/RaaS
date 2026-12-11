@@ -179,7 +179,7 @@ _NEGATION = re.compile(r"\b(not|never|no|none|prohibited)\b", re.IGNORECASE)
 MIN_OVERLAP = 0.34
 
 
-def _sentences(text: str) -> list[str]:
+def sentences(text: str) -> list[str]:
     return [s.strip(" |-*\t") for s in _SENTENCE.split(text) if len(s.strip()) > 20]
 
 
@@ -192,7 +192,7 @@ def offline_draft(inp: DraftInput) -> DraftOutput:
     wanted = set(tokenize(inp.question))
     best: tuple[float, PassageIn, str] | None = None
     for passage in inp.passages:
-        for sentence in _sentences(passage.text):
+        for sentence in sentences(passage.text):
             shared = wanted & set(tokenize(sentence))
             if len(shared) < 2 or not wanted:
                 continue

@@ -10,6 +10,7 @@ dependencies = [
     # openpyxl parses XML through defusedxml when it is installed (no entity expansion).
     "defusedxml>=0.7.1",
     "raas-core",
+    "langgraph>=1.3.2",
 ]
 
 [build-system]
