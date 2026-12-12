@@ -29,6 +29,7 @@ x-backend-env: &backend-env
   RAAS_VAULT_LOCAL_KEK: ${RAAS_VAULT_LOCAL_KEK:-bG9jYWwtZGV2LW9ubHkta2VrLW5vdC1mb3ItcHJvZCE=}
   RAAS_CONNECTORS_ALLOW_FIXTURES: "true"
   RAAS_MCP_GATEWAY_URL: http://mcp-gateway:8090/mcp
+  RAAS_SLACK_SIGNING_SECRET: ${RAAS_SLACK_SIGNING_SECRET:-}
 
 services:
   postgres:

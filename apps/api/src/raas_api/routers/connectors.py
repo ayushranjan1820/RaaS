@@ -8,8 +8,9 @@ Admins connect a system in one of two ways:
 - **Bring their own credential** (a read-only GitHub token or an Entra app secret).
 
 Credentials are sealed by `raas_core.vault` before they touch the database and are never
-returned. The API can seal but, in Azure, cannot unseal: only the MCP gateway's identity can
-unwrap the key.
+returned. The API can seal but, in Azure, cannot unseal gateway credentials: only the MCP
+gateway's identity can unwrap that key. Slack bot tokens are sealed under the separate notifier
+key, which the API and worker can unwrap to post and check review cards.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import json
 import secrets
 import time
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from urllib.parse import urlencode
 
@@ -33,12 +34,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from raas_api.deps import ContextDep, SessionDep, require_roles
 from raas_api.problems import Problem
-from raas_core import audit, run_tokens
+from raas_core import audit, review_cards, run_tokens
 from raas_core.connectors import CATALOG, ConnectorType, parse_credential, reveal
 from raas_core.models import Connector, ToolCall
 from raas_core.settings import Settings, get_settings
 from raas_core.tenancy import Role, TenantContext
-from raas_core.vault import Owner, VaultError, create_vault
+from raas_core.vault import Owner, VaultError, create_vault, purpose_of
 
 router = APIRouter(prefix="/api/v1/connectors", tags=["connectors"])
 
@@ -221,7 +222,7 @@ async def _store(
         row.credential_version += 1
     owner = Owner(ctx.tenant_id, kind, row.id, row.credential_version)
     try:
-        row.credential = await create_vault().seal(reveal(parsed), owner)
+        row.credential = await create_vault(purpose=purpose_of(kind)).seal(reveal(parsed), owner)
     except VaultError as exc:
         raise Problem(503, f"The credential vault is unavailable: {exc}") from exc
     row.auth = auth
@@ -436,14 +437,14 @@ async def test_connector(
     `tool_calls` and sets the connector's status to active or error.
     """
     kind = _kind(connector_type)
-    if not CATALOG[kind].gateway:
-        raise Problem(409, f"{CATALOG[kind].label} is not checked through the MCP gateway")
     row = await _row(session, kind)
     if row is None:
         raise Problem(404, f"{CATALOG[kind].label} is not connected")
     if not row.enabled:
         raise Problem(409, f"{CATALOG[kind].label} is disabled")
     settings = get_settings()
+    if not CATALOG[kind].gateway:
+        return await _test_slack(row, kind, request, ctx, session)
     token = run_tokens.mint(ctx.tenant_id, {kind}, purpose="check", ttl_seconds=120)
     base = settings.mcp_gateway_url.rstrip("/").removesuffix("/mcp")
     try:
@@ -476,6 +477,29 @@ async def test_connector(
         evidence=list(result.get("evidence") or []),
         connector=_out(kind, row, settings),
     )
+
+
+async def _test_slack(
+    row: Connector, kind: ConnectorType, request: Request, ctx: TenantContext, session: SessionDep
+) -> CheckOut:
+    """Slack is used by the platform itself (review cards), so the API checks it directly."""
+    settings = get_settings()
+    ok, detail = await review_cards.check(row, settings)
+    row.status = "active" if ok else "error"
+    row.last_error = None if ok else detail
+    row.last_checked_at = datetime.now(UTC)
+    await audit.record(
+        session,
+        ctx,
+        "connector.tested",
+        target_type="connector",
+        target_id=kind,
+        ip=_ip(request),
+        meta={"ok": ok},
+    )
+    await session.commit()
+    await session.refresh(row)
+    return CheckOut(ok=ok, detail=detail, connector=_out(kind, row, settings))
 
 
 # --- call audit ---------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ being drafted cannot be reviewed.
 
 An edit writes a new answer version (`source="human"`) and approves it. Review tasks for the
 question are resolved (current version) or superseded (older versions) in the same transaction.
+Slack review cards of resolved tasks are re-rendered (`raas_core.review_cards`).
 Approving (or editing) an answer also writes it back to the answer library for reuse, with the
 access inherited from its sources (`raas_core.library`).
 """
@@ -22,6 +23,7 @@ from typing import Literal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from raas_core import review_cards
 from raas_core.answering.formats import AnswerFormat
 from raas_core.library import mark_stale, write_back
 from raas_core.models import Answer, Question, Questionnaire, ReviewTask
@@ -87,7 +89,10 @@ async def _resolve_tasks(
             .with_for_update()
         )
     ).scalars()
+    carded: list[uuid.UUID] = []
     for task in tasks:
+        if task.slack_message:
+            carded.append(task.id)
         current = task.answer_version == q.answer_version or (
             action == "edit" and task.answer_version == q.answer_version - 1
         )
@@ -96,6 +101,8 @@ async def _resolve_tasks(
         task.note = note
         task.resolved_by = user_id
         task.resolved_at = now
+    # Cards already in Slack are updated to show the outcome (same transaction).
+    await review_cards.schedule(session, q.tenant_id, carded)
 
 
 async def sync_questionnaire_status(session: AsyncSession, questionnaire_id: uuid.UUID) -> str:

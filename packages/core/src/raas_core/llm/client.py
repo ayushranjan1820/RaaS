@@ -4,10 +4,14 @@ LLMClient: the one way any service calls a chat model (ADR-0008).
 Per call it:
 1. resolves the task's alias against the tenant's model policy into ordered routes;
 2. before each attempt, asks the `Budget` whether the worst-case cost still fits (a hard stop:
-   `BudgetExceededError` is never "fallen back" from);
+   `BudgetExceededError` is never "fallen back" from); LiteLLM refusing a call because the
+   tenant team's own cap is reached is the same hard stop;
 3. sends one structured-output request; on a refusal, an outage, a rejected request or an
    unusable output it records what the failed attempt cost and moves to the next route;
 4. validates the JSON against the task's output model and records the actual cost.
+
+Requests carry the caller bound with `raas_core.llm.caller.calling_as` (tenant key, run and
+question tags for LiteLLM's spend logs).
 
 Model output is validated strictly: a response that parses but fails validation counts as a
 failed route, never as a partial answer.
@@ -192,6 +196,9 @@ class LLMClient:
                 attempt = self._attempt(route, exc.served_model, str(exc), exc.usage, started)
                 attempts.append(attempt)
                 await budget.record(CallRecord(task.name, task.alias, attempt))
+                if exc.kind == "budget":
+                    # The tenant's LiteLLM team cap: every route shares it, so stop here.
+                    raise BudgetExceededError("the workspace's model spend cap is reached") from exc
                 log.warning("llm task=%s model=%s failed: %s", task.name, route.model, exc.kind)
                 continue
             except (ValidationError, ValueError) as exc:

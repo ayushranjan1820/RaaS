@@ -35,7 +35,11 @@ async def answer_question(
             llm_client(), retrieval_service(), tenant, run, question
         )
     except BudgetExceededError as exc:
+        # A spent budget stops the whole run, not just this question: the rest would only
+        # fail the same way one by one.
         await answer.fail(tenant, run, question, f"Run budget reached: {exc}")
+        requeued = await answer.halt(tenant, run, f"Budget reached: {exc}")
+        log.warning("run=%s stopped on budget; %d questions back to pending", run, requeued)
         return "failed"
     except LLMUnavailableError as exc:
         if exc.refused:

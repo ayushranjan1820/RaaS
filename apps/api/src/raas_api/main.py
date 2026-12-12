@@ -16,10 +16,12 @@ from raas_api.routers import (
     exports,
     health,
     library,
+    llm_team,
     questionnaires,
     review,
     runs,
     search,
+    slack,
     workspace,
 )
 from raas_core import __version__, db, embeddings, storage
@@ -75,6 +77,8 @@ def create_app() -> FastAPI:
     app.include_router(exports.router)
     app.include_router(library.router)
     app.include_router(connectors.router)
+    app.include_router(llm_team.router)
+    app.include_router(slack.router)
     return app
 
 

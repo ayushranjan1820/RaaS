@@ -23,6 +23,7 @@ from typing import Any, Protocol
 import anthropic
 import openai
 
+from raas_core.llm.caller import Caller, current_caller
 from raas_core.llm.catalog import Route
 from raas_core.settings import Settings
 
@@ -52,7 +53,7 @@ class ProviderResult:
 class ProviderError(Exception):
     """A route failed. `usage` is what the failed call still consumed (refusals are billed)."""
 
-    kind: str  # unavailable | refusal | invalid_output | rejected
+    kind: str  # unavailable | refusal | invalid_output | rejected | budget
     detail: str
     usage: Usage = field(default_factory=Usage)
     served_model: str | None = None
@@ -79,6 +80,31 @@ class Provider(Protocol):
 def _litellm_key(settings: Settings) -> str:
     # LiteLLM authenticates its own virtual key; provider keys stay inside the proxy.
     return settings.litellm_api_key.get_secret_value() if settings.litellm_api_key else "unset"
+
+
+def _budget_refusal(exc: Exception) -> bool:
+    """LiteLLM refusing a call because a key's or team's spend cap is reached."""
+    text = str(getattr(exc, "body", "") or "") + " " + str(exc)
+    lowered = text.lower()
+    return "exceededbudget" in lowered.replace(" ", "") or (
+        "budget" in lowered and "exceeded" in lowered
+    )
+
+
+def _status_error(exc: Exception, status: int) -> ProviderError:
+    if status in (400, 429) and _budget_refusal(exc):
+        return ProviderError("budget", "LiteLLM spend cap reached")
+    kind = "unavailable" if status >= 500 else "rejected"
+    return ProviderError(kind, f"HTTP {status}")
+
+
+def _scoped[C: (anthropic.AsyncAnthropic, openai.AsyncOpenAI)](
+    client: C, caller: Caller | None
+) -> C:
+    """The shared client, or a copy (same connection pool) using the tenant team's key."""
+    if caller is None or caller.api_key is None:
+        return client
+    return client.with_options(api_key=caller.api_key.get_secret_value())
 
 
 def _parse_json(text: str, served: str, usage: Usage) -> Any:
@@ -112,18 +138,23 @@ class AnthropicProvider:
             "messages": [{"role": "user", "content": prompt.user}],
             "output_config": output_config,
         }
+        caller = current_caller()
+        client = _scoped(self._client, caller)
+        if caller is not None:
+            kwargs["extra_headers"] = caller.headers()
         try:
             if route.server_fallbacks and self._fallbacks:
-                message: Any = await self._client.beta.messages.create(
+                message: Any = await client.beta.messages.create(
                     **kwargs, betas=[FALLBACK_BETA], fallbacks="default"
                 )
             else:
-                message = await self._client.messages.create(**kwargs)
-        except (anthropic.APIConnectionError, anthropic.RateLimitError) as exc:
+                message = await client.messages.create(**kwargs)
+        except anthropic.APIConnectionError as exc:
             raise ProviderError("unavailable", type(exc).__name__) from exc
         except anthropic.APIStatusError as exc:
-            kind = "unavailable" if exc.status_code >= 500 else "rejected"
-            raise ProviderError(kind, f"HTTP {exc.status_code}") from exc
+            if exc.status_code == 429 and not _budget_refusal(exc):
+                raise ProviderError("unavailable", type(exc).__name__) from exc
+            raise _status_error(exc, exc.status_code) from exc
 
         u = message.usage
         usage = Usage(
@@ -169,8 +200,16 @@ class OpenAIProvider:
             {"role": "system", "content": "\n\n".join(prompt.system)},
             {"role": "user", "content": prompt.user},
         ]
+        caller = current_caller()
+        client = _scoped(self._client, caller)
+        extra: dict[str, Any] = {}
+        if caller is not None:
+            extra = {
+                "extra_headers": caller.headers(),
+                "extra_body": {"metadata": {**caller.metadata(), "tags": caller.tags()}},
+            }
         try:
-            completion = await self._client.chat.completions.create(
+            completion = await client.chat.completions.create(
                 model=route.model,
                 messages=messages,
                 max_completion_tokens=prompt.max_tokens,
@@ -182,12 +221,14 @@ class OpenAIProvider:
                         "strict": True,
                     },
                 },
+                **extra,
             )
-        except (openai.APIConnectionError, openai.RateLimitError) as exc:
+        except openai.APIConnectionError as exc:
             raise ProviderError("unavailable", type(exc).__name__) from exc
         except openai.APIStatusError as exc:
-            kind = "unavailable" if exc.status_code >= 500 else "rejected"
-            raise ProviderError(kind, f"HTTP {exc.status_code}") from exc
+            if exc.status_code == 429 and not _budget_refusal(exc):
+                raise ProviderError("unavailable", type(exc).__name__) from exc
+            raise _status_error(exc, exc.status_code) from exc
 
         u = completion.usage
         cached = 0

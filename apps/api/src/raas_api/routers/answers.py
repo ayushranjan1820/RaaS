@@ -25,7 +25,9 @@ from raas_api.routers.documents import ClassificationName
 from raas_api.routers.search import SearchHit, to_hit, viewer_scope
 from raas_core.answering.formats import AnswerFormat
 from raas_core.answering.service import draft_answer, locator
+from raas_core.llm import teams
 from raas_core.llm.budget import LedgerBudget
+from raas_core.llm.caller import calling_as
 from raas_core.llm.client import BudgetExceededError, LLMUnavailableError, llm_client
 from raas_core.models import DEFAULT_TENANT_SETTINGS, Tenant
 from raas_core.retrieval.service import RetrievalUnavailableError, retrieval_service
@@ -98,6 +100,7 @@ async def answer_preview(
     tenant_settings = (
         await session.execute(select(Tenant.settings).where(Tenant.id == ctx.tenant_id))
     ).scalar_one_or_none() or {}
+    caller = await teams.load_caller(session, ctx.tenant_id, purpose="playground")
     policy = tenant_settings.get("model_policy", DEFAULT_TENANT_SETTINGS["model_policy"])
     try:
         found = await retrieval_service().search(session, scope, body.question, limit=body.limit)
@@ -115,14 +118,15 @@ async def answer_preview(
         purpose="playground",
     )
     try:
-        drafted = await draft_answer(
-            llm_client(),
-            question=body.question,
-            passages=found.chunks,
-            budget=budget,
-            answer_format=fmt,
-            policy=policy if policy in ("standard", "azure_only") else None,
-        )
+        with calling_as(caller):
+            drafted = await draft_answer(
+                llm_client(),
+                question=body.question,
+                passages=found.chunks,
+                budget=budget,
+                answer_format=fmt,
+                policy=policy if policy in ("standard", "azure_only") else None,
+            )
     except BudgetExceededError as exc:
         raise Problem(
             429, "Today's drafting budget for this workspace is used up.", title="Budget reached"

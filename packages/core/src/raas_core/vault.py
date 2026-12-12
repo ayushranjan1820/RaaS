@@ -7,7 +7,9 @@ by a key-encryption key (KEK):
 - `local`: a 32-byte KEK from `RAAS_VAULT_LOCAL_KEK` (local and test only).
 - `azure_keyvault`: an RSA key in Azure Key Vault (`RAAS_VAULT_KEY_URL`), wrapped with
   RSA-OAEP-256. The API's identity holds only `wrapKey`; only the MCP gateway's identity holds
-  `unwrapKey`, so the API can store a credential it can never read back.
+  `unwrapKey`, so the API can store a credential it can never read back. Credentials the
+  platform itself uses (Slack bot tokens, purpose "notify") are sealed under a second key
+  (`RAAS_VAULT_NOTIFY_KEY_URL`) that the API and worker may unwrap.
 
 The ciphertext is bound to its owner: the AES-GCM associated data is
 `tenant_id:connector_type:connector_id:credential_version`. A sealed blob copied to another row,
@@ -21,7 +23,7 @@ import json
 import os
 import uuid
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -147,12 +149,25 @@ class Vault:
         return result
 
 
-def create_vault(settings: Settings | None = None) -> Vault:
+Purpose = Literal["gateway", "notify"]
+
+# Which KEK seals each connector type's credential: the gateway's (only the MCP gateway may
+# unwrap) or the notifier's (the API and worker unwrap it to post review cards).
+PURPOSE_OF: dict[str, Purpose] = {"slack": "notify"}
+
+
+def purpose_of(connector_type: str) -> Purpose:
+    return PURPOSE_OF.get(connector_type, "gateway")
+
+
+def create_vault(settings: Settings | None = None, purpose: Purpose = "gateway") -> Vault:
     settings = settings or get_settings()
     if settings.vault_backend == "azure_keyvault":
-        if not settings.vault_key_url:
-            raise VaultError("RAAS_VAULT_KEY_URL is required for the azure_keyvault backend")
-        return Vault(KeyVaultWrapper(settings.vault_key_url))
+        url = settings.vault_notify_key_url if purpose == "notify" else settings.vault_key_url
+        if not url:
+            name = "RAAS_VAULT_NOTIFY_KEY_URL" if purpose == "notify" else "RAAS_VAULT_KEY_URL"
+            raise VaultError(f"{name} is required for the azure_keyvault backend")
+        return Vault(KeyVaultWrapper(url))
     if settings.vault_local_kek is None:
         raise VaultError("RAAS_VAULT_LOCAL_KEK is not set (32 random bytes, base64)")
     try:

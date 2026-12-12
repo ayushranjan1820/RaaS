@@ -49,7 +49,15 @@ class Settings(BaseSettings):
     dev_auth_secret: SecretStr = Field(default=SecretStr("local-dev-only-api-secret-change-me-32b"))
 
     litellm_base_url: str = "http://localhost:4000"
+    # The platform's own virtual key: used for calls from tenants without a provisioned team.
     litellm_api_key: SecretStr | None = None
+    # Per-tenant LiteLLM teams (raas_core.llm.teams). The master key provisions teams and keys
+    # (API only); tenant virtual keys are derived from `litellm_key_secret` and never stored.
+    litellm_master_key: SecretStr | None = None
+    litellm_key_secret: SecretStr | None = None
+    # Each tenant team's own LiteLLM spend cap: a second hard stop behind the run budgets.
+    litellm_team_budget_usd: float = Field(default=1000.0, gt=0)
+    litellm_team_budget_duration: str = Field(default="30d", pattern=r"^\d+[smhd]$")
 
     # Chat models (raas_core.llm). "litellm" calls Claude through LiteLLM's Anthropic
     # pass-through and Azure OpenAI / OpenAI through its OpenAI-compatible endpoint; "offline" is
@@ -105,6 +113,9 @@ class Settings(BaseSettings):
     vault_backend: Literal["local", "azure_keyvault"] = "azure_keyvault"
     vault_local_kek: SecretStr | None = None
     vault_key_url: str = ""
+    # A second Key Vault key for credentials the API and worker must use themselves (Slack bot
+    # tokens). Their identities may wrap and unwrap with it; the gateway key stays gateway-only.
+    vault_notify_key_url: str = ""
     # Signs the `state` of connector consent redirects (GitHub App install, Entra admin consent).
     connector_state_secret: SecretStr = Field(
         default=SecretStr("local-dev-only-connector-state-secret-32b")
@@ -134,6 +145,8 @@ class Settings(BaseSettings):
     # Slack review cards (one multi-tenant Slack app; bot tokens live in the vault).
     slack_signing_secret: SecretStr | None = None
     slack_api_base_url: str = "https://slack.com/api"
+    # Interaction requests older than this are refused (replay window).
+    slack_max_request_age_seconds: int = Field(default=300, ge=30, le=900)
 
     # Upload limits.
     max_upload_bytes: int = 100 * 1024 * 1024

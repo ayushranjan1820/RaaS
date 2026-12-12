@@ -86,6 +86,8 @@ class Tenant(Base):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     litellm_team_id: Mapped[str | None] = mapped_column(String(128))
+    # Version of the tenant's derived LiteLLM key (raas_core.llm.teams); 0 = none yet.
+    litellm_key_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -561,6 +563,8 @@ class ReviewTask(Base):
     resolved_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+    # The Slack review card for this task, once posted: {"team", "channel", "ts"}.
+    slack_message: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _created_at()
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

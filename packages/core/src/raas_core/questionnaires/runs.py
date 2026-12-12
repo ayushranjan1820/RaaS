@@ -280,7 +280,13 @@ async def _close(session: AsyncSession, run: Run, status: str, questionnaire_sta
         run.tenant_id,
         run.questionnaire_id,
         "run_finished",
-        {"status": status, "completed": run.completed, "failed": run.failed, "total": run.total},
+        {
+            "status": status,
+            "completed": run.completed,
+            "failed": run.failed,
+            "total": run.total,
+            "error": run.error,
+        },
         run_id=run.id,
     )
 
@@ -309,10 +315,7 @@ async def count_finished(
     return run
 
 
-async def cancel_run(session: AsyncSession, run: Run) -> int:
-    """Stop a running run (caller's transaction). Queued questions go back to pending."""
-    if run.status != "running":
-        raise RunError(f"The run is already {run.status}")
+async def _requeue_and_close(session: AsyncSession, run: Run, status: str) -> int:
     queued = list(
         (
             await session.execute(
@@ -333,5 +336,27 @@ async def cancel_run(session: AsyncSession, run: Run) -> int:
             .where(Question.questionnaire_id == run.questionnaire_id, Question.answer_version > 0)
         )
     ).scalar_one()
-    await _close(session, run, "cancelled", "in_review" if answered else "ready")
+    await _close(session, run, status, "in_review" if answered else "ready")
     return len(queued)
+
+
+async def cancel_run(session: AsyncSession, run: Run) -> int:
+    """Stop a running run (caller's transaction). Queued questions go back to pending."""
+    if run.status != "running":
+        raise RunError(f"The run is already {run.status}")
+    return await _requeue_and_close(session, run, "cancelled")
+
+
+async def halt_run(session: AsyncSession, run_id: uuid.UUID, error: str) -> int:
+    """Stop a run that cannot go on (its budget is spent). Idempotent; caller's transaction.
+
+    Questions still queued go back to pending, so their jobs skip; answers already drafted
+    are kept. Returns how many questions were requeued (0 if the run was not running).
+    """
+    run = (
+        await session.execute(select(Run).where(Run.id == run_id).with_for_update())
+    ).scalar_one_or_none()
+    if run is None or run.status != "running":
+        return 0
+    run.error = error[:500]
+    return await _requeue_and_close(session, run, "failed")

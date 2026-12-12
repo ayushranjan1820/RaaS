@@ -282,9 +282,10 @@ async def test_connection_test_goes_through_the_gateway(client: httpx.AsyncClien
     respx.post("http://localhost:8090/internal/check").mock(side_effect=httpx.ConnectError("down"))
     res = await client.post("/api/v1/connectors/github/test", headers=auth("mei"))
     assert res.status_code == 503
+    # Slack is checked by the API itself (test_slack_integration); not connected here.
     assert (
         await client.post("/api/v1/connectors/slack/test", headers=auth("mei"))
-    ).status_code == 409
+    ).status_code == 404
     assert (
         await client.post("/api/v1/connectors/entra/test", headers=auth("mei"))
     ).status_code == 404

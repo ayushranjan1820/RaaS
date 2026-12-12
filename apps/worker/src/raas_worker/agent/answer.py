@@ -30,12 +30,15 @@ from typing import Any
 
 from sqlalchemy import select
 
+from raas_core import review_cards
 from raas_core.answering.confidence import Confidence, Signals, score
 from raas_core.answering.formats import AnswerFormat
 from raas_core.answering.service import locator
 from raas_core.db import tenant_session
 from raas_core.library import LibraryHit, lookup
+from raas_core.llm import teams
 from raas_core.llm.budget import LedgerBudget
+from raas_core.llm.caller import calling_as
 from raas_core.llm.catalog import Policy
 from raas_core.llm.client import LLMClient
 from raas_core.models import (
@@ -49,7 +52,12 @@ from raas_core.models import (
     TopicOwner,
 )
 from raas_core.questionnaires.events import emit
-from raas_core.questionnaires.runs import GRAPH_VERSION, count_finished, tenant_settings
+from raas_core.questionnaires.runs import (
+    GRAPH_VERSION,
+    count_finished,
+    halt_run,
+    tenant_settings,
+)
 from raas_core.retrieval.service import AccessScope, RetrievalService
 from raas_core.skills import select_skills
 from raas_worker.agent.graph import (
@@ -275,6 +283,7 @@ async def persist(
                     )
                 ).scalars()
             )
+        review_tasks: list[ReviewTask] = []
         for q in group:
             q.answer_version += 1
             q.status = status
@@ -296,15 +305,15 @@ async def persist(
                 )
             )
             if confidence.needs_review:
-                session.add(
-                    ReviewTask(
-                        tenant_id=tenant_id,
-                        question_id=q.id,
-                        answer_version=q.answer_version,
-                        reason=confidence.reasons,
-                        group_name=await _review_group(session, q.topic or leader.topic),
-                    )
+                task = ReviewTask(
+                    tenant_id=tenant_id,
+                    question_id=q.id,
+                    answer_version=q.answer_version,
+                    reason=confidence.reasons,
+                    group_name=await _review_group(session, q.topic or leader.topic),
                 )
+                session.add(task)
+                review_tasks.append(task)
             emit(
                 session,
                 tenant_id,
@@ -320,8 +329,17 @@ async def persist(
                 },
                 run_id=run_id,
             )
+        if review_tasks:
+            await session.flush()
+            await review_cards.schedule(session, tenant_id, [t.id for t in review_tasks])
         await count_finished(session, run_id, completed=len(group))
     return status
+
+
+async def halt(tenant_id: uuid.UUID, run_id: uuid.UUID, error: str) -> int:
+    """Stop the whole run (its budget is spent): queued questions go back to pending."""
+    async with tenant_session(tenant_id) as session, session.begin():
+        return await halt_run(session, run_id, error)
 
 
 async def fail(tenant_id: uuid.UUID, run_id: uuid.UUID, question_id: uuid.UUID, error: str) -> None:
@@ -406,7 +424,10 @@ async def answer_question(
         threshold=claimed.threshold,
         verify=_verify(live or verifier(), tenant_id, run, question_id),
     )
-    state = await run_graph(deps, claimed.ctx)
+    async with tenant_session(tenant_id) as session:
+        caller = await teams.load_caller(session, tenant_id, run_id=run_id, question_id=question_id)
+    with calling_as(caller):
+        state = await run_graph(deps, claimed.ctx)
     fields = _answer_fields(state, claimed.skills)
     status = await persist(tenant_id, run_id, question_id, state["confidence"], fields)
     log.info(

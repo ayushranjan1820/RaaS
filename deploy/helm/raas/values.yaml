@@ -61,6 +61,11 @@ config:
   # wrapKey only; the gateway identity also holds unwrapKey (infra.yml assigns the roles).
   RAAS_VAULT_BACKEND: azure_keyvault
   RAAS_VAULT_KEY_URL: ""             # https://<vault>.vault.azure.net/keys/connector-kek
+  # Slack bot tokens: a second key the API and worker identities may wrap and unwrap.
+  RAAS_VAULT_NOTIFY_KEY_URL: ""      # https://<vault>.vault.azure.net/keys/notify-kek
+  # Per-workspace LiteLLM teams: each team's spend cap and window (a stop behind run budgets).
+  RAAS_LITELLM_TEAM_BUDGET_USD: "1000"
+  RAAS_LITELLM_TEAM_BUDGET_DURATION: 30d
   RAAS_MCP_GATEWAY_URL: "http://{{ include \"raas.fullname\" . }}-mcp-gateway:8090/mcp"
   RAAS_MCP_TOKEN_PUBLIC_KEY: ""      # PEM Ed25519 public key; the private key is a secret
   RAAS_WEB_BASE_URL: ""              # https://<app host>, where consent flows return
@@ -150,6 +155,10 @@ components:
       - { objectName: raas-litellm-api-key, env: RAAS_LITELLM_API_KEY }
       - { objectName: raas-mcp-token-private-key, env: RAAS_MCP_TOKEN_PRIVATE_KEY }
       - { objectName: raas-connector-state-secret, env: RAAS_CONNECTOR_STATE_SECRET }
+      - { objectName: raas-slack-signing-secret, env: RAAS_SLACK_SIGNING_SECRET }
+      # Provisions per-workspace LiteLLM teams; held by the API only.
+      - { objectName: raas-litellm-master-key, env: RAAS_LITELLM_MASTER_KEY }
+      - { objectName: raas-litellm-key-secret, env: RAAS_LITELLM_KEY_SECRET }
     env: {}
     probes: { liveness: /healthz, readiness: /readyz }
     ingressFrom: [web]
@@ -178,6 +187,9 @@ components:
       - { objectName: raas-qdrant-api-key, env: RAAS_QDRANT_API_KEY }
       - { objectName: raas-litellm-api-key, env: RAAS_LITELLM_API_KEY }
       - { objectName: raas-mcp-token-private-key, env: RAAS_MCP_TOKEN_PRIVATE_KEY }
+      # Derives workspace LiteLLM keys; signs Slack card buttons (with the state secret).
+      - { objectName: raas-litellm-key-secret, env: RAAS_LITELLM_KEY_SECRET }
+      - { objectName: raas-connector-state-secret, env: RAAS_CONNECTOR_STATE_SECRET }
       # libpq URL (postgresql://...) that KEDA uses to read the queue depth.
       - { objectName: raas-keda-postgres-connection, env: RAAS_KEDA_POSTGRES_CONNECTION }
     env: {}
